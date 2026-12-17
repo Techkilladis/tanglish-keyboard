@@ -42,6 +42,9 @@ import org.futo.inputmethod.latin.common.InputPointers
 import org.futo.inputmethod.latin.inputlogic.InputLogic
 import org.futo.inputmethod.latin.settings.Settings
 import org.futo.inputmethod.latin.suggestions.SuggestionStripViewAccessor
+import org.futo.inputmethod.latin.tanglish.TransliterationSuggestionBuilder
+import org.futo.inputmethod.latin.uix.SCRIPT_MODE_SETTING
+import org.futo.inputmethod.latin.uix.ScriptMode
 import org.futo.inputmethod.latin.uix.SettingsKey
 import org.futo.inputmethod.latin.uix.actions.throwIfDebug
 import org.futo.inputmethod.latin.uix.getSetting
@@ -421,7 +424,19 @@ class GeneralIME(val helper: IMEHelper) : IMEInterface, WordLearner, SuggestionS
             else -> suggestedWords
         }
 
-        val words = unfilteredWords?.let { suggestionBlacklist.filterBlacklistedSuggestions(it) }
+        val scriptMode = ScriptMode.fromStorageValue(helper.context.getSetting(SCRIPT_MODE_SETTING))
+        val scriptAdjustedWords = if (scriptMode == ScriptMode.TRANSLITERATION && unfilteredWords != null) {
+            val prevWord = inputLogic.getNgramContextFromNthPreviousWordForSuggestion(
+                settings.current.mSpacingAndPunctuations,
+                if (inputLogic.mWordComposer.isComposingWord) 2 else 1
+            ).getNthPrevWord(1)?.toString()
+            TransliterationSuggestionBuilder(dictionaryFacilitator.tamilTransliterationEngine)
+                .applyToSuggestedWords(unfilteredWords, scriptMode, prevWord)
+        } else {
+            unfilteredWords
+        }
+
+        val words = scriptAdjustedWords?.let { suggestionBlacklist.filterBlacklistedSuggestions(it) }
             ?: SuggestedWords.getEmptyInstance()
 
 

@@ -24,6 +24,7 @@ import org.futo.inputmethod.keyboard.Keyboard;
 import org.futo.inputmethod.latin.common.ComposedData;
 import org.futo.inputmethod.latin.settings.SettingsValues;
 import org.futo.inputmethod.latin.settings.SettingsValuesForSuggestion;
+import org.futo.inputmethod.latin.tanglish.TamilTransliterationEngine;
 import org.futo.inputmethod.latin.utils.SuggestionResults;
 
 import java.io.File;
@@ -199,4 +200,6 @@ public interface DictionaryFacilitator {
     void dumpDictionaryForDebug(final String dictName);
 
     @Nonnull List<DictionaryStats> getDictionaryStats(final Context context);
+
+    @Nonnull TamilTransliterationEngine getTamilTransliterationEngine();
 }

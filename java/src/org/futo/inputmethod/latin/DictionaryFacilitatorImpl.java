@@ -37,6 +37,9 @@ import org.futo.inputmethod.latin.permissions.PermissionsUtil;
 import org.futo.inputmethod.latin.personalization.LearnedWordPromoter;
 import org.futo.inputmethod.latin.personalization.UserHistoryDictionary;
 import org.futo.inputmethod.latin.personalization.WordPairContextTracker;
+import org.futo.inputmethod.latin.tanglish.TamilFrequencyIndex;
+import org.futo.inputmethod.latin.tanglish.TamilTransliterationEngine;
+import org.futo.inputmethod.latin.tanglish.TamilTransliterator;
 import org.futo.inputmethod.latin.settings.Settings;
 import org.futo.inputmethod.latin.settings.SettingsValues;
 import org.futo.inputmethod.latin.settings.SettingsValuesForSuggestion;
@@ -90,6 +93,11 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             }
     );
     private final WordPairContextTracker mWordPairContextTracker = new WordPairContextTracker();
+    private final TamilTransliterationEngine mTamilTransliterationEngine =
+            new TamilTransliterationEngine(
+                    new TamilTransliterator(),
+                    TamilFrequencyIndex.INSTANCE,
+                    mWordPairContextTracker);
     private volatile CountDownLatch mLatchForWaitingLoadingMainDictionaries = new CountDownLatch(0);
     // To synchronize assigning mDictionaryGroup to ensure closing dictionaries.
     private final Object mLock = new Object();
@@ -729,6 +737,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             final boolean wasCurrentWordAutoCapitalized = i == 0 && wasAutoCapitalized;
             final String prevWord = extractPreviousWord(ngramContextForCurrentWord);
             mWordPairContextTracker.recordWordPair(prevWord, currentWord, isLearningAllowed);
+            mTamilTransliterationEngine.recordCommittedWord(currentWord, isLearningAllowed);
             final LearnedWordPromoter.PromotionResult result = mLearnedWordPromoter.recordCommittedWord(
                     currentWord, wasCurrentWordAutoCapitalized, isExplicitCandidateTap, true);
             if (result == LearnedWordPromoter.PromotionResult.PROMOTED
@@ -842,6 +851,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         if (eventType != Constants.EVENT_BACKSPACE) {
             mLearnedWordPromoter.unlearn(word);
             mWordPairContextTracker.unlearnWord(word);
+            mTamilTransliterationEngine.unlearnWord(word);
             removeWord(Dictionary.TYPE_USER_HISTORY, word);
             invalidateSwipeTries();
         }
@@ -849,6 +859,12 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         // Update the spelling cache after unlearning. Words that are removed from user history
         // and appear in no other language model are not considered valid.
         putWordIntoValidSpellingWordCache("unlearnFromUserHistory", word.toLowerCase());
+    }
+
+    @NonNull
+    @Override
+    public TamilTransliterationEngine getTamilTransliterationEngine() {
+        return mTamilTransliterationEngine;
     }
 
     @NonNull
