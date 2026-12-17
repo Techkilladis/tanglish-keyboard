@@ -12,8 +12,12 @@ data class UpdateResult(
     val apkUrl: String,
     val nextVersionString: String
 ) {
+    fun isNewer(currentVersionCode: Int): Boolean {
+        return nextVersion > currentVersionCode
+    }
+
     fun isNewer(): Boolean {
-        return nextVersion > currentVersion()
+        return isNewer(currentVersion())
     }
 
     companion object {
