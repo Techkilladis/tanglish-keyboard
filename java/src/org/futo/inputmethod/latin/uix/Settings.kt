@@ -393,3 +393,8 @@ val SHOW_EMOJI_SUGGESTIONS = SettingsKey(
     key = booleanPreferencesKey("suggestEmojis"),
     default = true
 )
+
+val SCRIPT_MODE_SETTING = SettingsKey(
+    key = stringPreferencesKey("scriptMode"),
+    default = ScriptMode.ROMANIZED.storageValue
+)
