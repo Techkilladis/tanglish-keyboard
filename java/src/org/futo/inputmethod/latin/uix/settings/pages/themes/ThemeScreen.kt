@@ -126,7 +126,7 @@ fun CustomThemeDialog(navController: NavHostController = rememberNavController()
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "application/zip"
                 }
-                findActivity(context)!!.startActivityForResult(intent, IMPORT_RESOURCE_FILE_REQUEST)
+                findActivity(context)?.startActivityForResult(intent, IMPORT_RESOURCE_FILE_REQUEST)
 
                 navController.navigateUp()
             }) {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -137,8 +138,8 @@ fun LanguageConfigurable(
             contentDescription = null,
             modifier = Modifier
                 .align(Alignment.CenterVertically)
-                .size(44.dp)
-                .padding(10.dp)
+                .size(48.dp)
+                .padding(12.dp)
         )
     }
 }
@@ -153,7 +154,7 @@ fun LayoutConfigurable(
     Row(
         modifier = Modifier
             .padding(start = 16.dp, end = 6.dp)
-            .height(44.dp)
+            .heightIn(min = 48.dp)
     ) {
         Text(
             name,
@@ -168,7 +169,10 @@ fun LayoutConfigurable(
 
         if (canDelete) {
             IconButton(onClick = onDelete, modifier = Modifier.align(Alignment.CenterVertically)) {
-                Icon(painterResource(id = R.drawable.trash), contentDescription = null)
+                Icon(
+                    painterResource(id = R.drawable.trash),
+                    contentDescription = stringResource(R.string.language_settings_delete_layout, name)
+                )
             }
         }
     }
@@ -190,7 +194,7 @@ fun ActionableItem(
         ), modifier = Modifier
             .fillMaxWidth()
             .padding(8.dp, 0.dp)
-            .height(44.dp)
+            .heightIn(min = 48.dp)
     ) {
         Row {
             Icon(

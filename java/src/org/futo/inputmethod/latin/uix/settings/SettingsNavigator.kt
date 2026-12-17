@@ -1,5 +1,7 @@
 package org.futo.inputmethod.latin.uix.settings
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -132,21 +134,24 @@ fun SettingsNavigator(
     navController: NavHostController = rememberNavController()
 ) {
     val nav = navController
+    val reducedMotion = rememberReducedMotion()
     CompositionLocalProvider(LocalNavController provides navController) {
         NavHost(
             navController = navController,
             startDestination = "home",
             enterTransition = {
-                fadeIn(tween(180)) + slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 16 }
+                if (reducedMotion) EnterTransition.None
+                else fadeIn(tween(180)) + slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 16 }
             },
             exitTransition = {
-                fadeOut(tween(120))
+                if (reducedMotion) ExitTransition.None else fadeOut(tween(120))
             },
             popEnterTransition = {
-                fadeIn(tween(160))
+                if (reducedMotion) EnterTransition.None else fadeIn(tween(160))
             },
             popExitTransition = {
-                fadeOut(tween(140)) + slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { it / 16 }
+                if (reducedMotion) ExitTransition.None
+                else fadeOut(tween(140)) + slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { it / 16 }
             }
         ) {
             with(NavGraphBuilderWrapper(this)) {

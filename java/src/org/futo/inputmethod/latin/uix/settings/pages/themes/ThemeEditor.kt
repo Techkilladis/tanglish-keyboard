@@ -249,9 +249,7 @@ internal fun ThemeEditor(
             }
 
             override fun getFileHash(path: String): String? = null
-            override fun close() {
-                TODO("Not yet implemented")
-            }
+            override fun close() = Unit
 
         }
     }

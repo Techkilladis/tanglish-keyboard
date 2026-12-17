@@ -156,12 +156,13 @@ fun ThemePreview(colors: KeyboardColorScheme, name: String, loading: Boolean, is
                 style = Typography.SmallMl
             )
 
-            // Keyboard contents
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(8.dp)
-            ) {
+            // Keyboard contents (always LTR so mini keycap layout matches physical key positions)
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(8.dp)
+                ) {
                 // Spacebar
                 Surface(
                     modifier = Modifier
@@ -182,6 +183,7 @@ fun ThemePreview(colors: KeyboardColorScheme, name: String, loading: Boolean, is
                     color = actionColor,
                     shape = RoundedCornerShape(4.dp)
                 ) { }
+            }
             }
         }
     }
@@ -339,8 +341,6 @@ fun ThemePicker(onDeleteCustomTheme: (String) -> Unit, onCustomTheme: () -> Unit
         }
     }
 
-    val originalDirection = LocalLayoutDirection.current
-
     val customThemes = remember(ZipThemes.updateCount.intValue) {
         ZipThemes.listCustom(context)
     }
@@ -349,16 +349,11 @@ fun ThemePicker(onDeleteCustomTheme: (String) -> Unit, onCustomTheme: () -> Unit
 
     val lifecycle = LocalLifecycleOwner.current
     Column {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            LazyVerticalGrid(
-                modifier = Modifier.fillMaxWidth(),
-                columns = GridCells.Adaptive(minSize = 172.dp),
-                horizontalArrangement = if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
-                    Arrangement.End
-                } else {
-                    Arrangement.Start
-                }
-            ) {
+        LazyVerticalGrid(
+            modifier = Modifier.fillMaxWidth(),
+            columns = GridCells.Adaptive(minSize = 172.dp),
+            horizontalArrangement = Arrangement.Start
+        ) {
                 item(span = { GridItemSpan(maxCurrentLineSpan) }) {
                     ScreenTitle(stringResource(R.string.theme_settings_custom_themes))
                 }
@@ -411,16 +406,13 @@ fun ThemePicker(onDeleteCustomTheme: (String) -> Unit, onCustomTheme: () -> Unit
 
                 item(span = { GridItemSpan(maxCurrentLineSpan) }) {
                     if(ZipThemes.ThemeFileName.fromSetting(currentTheme) == null) {
-                        CompositionLocalProvider(LocalLayoutDirection provides originalDirection) {
-                            SettingToggleDataStore(
-                                title = stringResource(R.string.theme_settings_key_borders),
-                                setting = KeyBordersSetting
-                            )
-                        }
+                        SettingToggleDataStore(
+                            title = stringResource(R.string.theme_settings_key_borders),
+                            setting = KeyBordersSetting
+                        )
                     }
                 }
             }
-        }
     }
 }
 

@@ -715,4 +715,15 @@ Default is %1$s</string>
     <string name="personal_dictionary_delete_additional_file">Delete extra dictionary file?</string>
     <!-- %1$s will be replaced with the custom dictionary name -->
     <string name="personal_dictionary_delete_additional_file_text">%1$s will be deleted</string>
+
+    <!-- Accessibility & UI polish -->
+    <string name="settings_navigate_back">Navigate back</string>
+    <string name="settings_clear_search">Clear search</string>
+    <string name="settings_home_group_script_typing">Script &amp; typing</string>
+    <string name="settings_home_group_look_lexicon">Look &amp; Lexicon</string>
+    <string name="settings_home_group_system_help">System &amp; help</string>
+    <string name="settings_home_open_themes">Open theme settings</string>
+    <string name="language_settings_delete_layout">Delete layout %1$s</string>
+    <string name="theme_customizer_load_error_title">Could not load image</string>
+    <string name="theme_customizer_load_error_body">The selected image could not be decoded. Please choose another image file.</string>
 </resources>

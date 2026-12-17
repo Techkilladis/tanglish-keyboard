@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.cardview.widget.CardView;
 
 import org.futo.inputmethod.latin.R;
+import org.futo.inputmethod.latin.uix.theme.ThemeKt;
 
 public class TextEditPopupActivity extends AppCompatActivity {
 
@@ -28,9 +29,10 @@ public class TextEditPopupActivity extends AppCompatActivity {
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        @ColorInt final int bgColor = Color.WHITE;
-        @ColorInt final int fgColor = Color.BLACK;
-        @ColorInt final int primaryColor = 0xFF6200EE;
+        final int[] themeColors = ThemeKt.getActiveThemePopupColors(this);
+        @ColorInt final int bgColor = themeColors[0];
+        @ColorInt final int fgColor = themeColors[1];
+        @ColorInt final int primaryColor = themeColors[2];
 
         final EditText editText = new EditText(this);
         editText.setHint(R.string.settings_try_typing_here);

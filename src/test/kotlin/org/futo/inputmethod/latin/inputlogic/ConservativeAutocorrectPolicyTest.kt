@@ -163,4 +163,70 @@ class ConservativeAutocorrectPolicyTest {
         promoter.recordCommittedWord("machan", wasAutoCapitalized = false, isExplicitCandidateTap = false, isLearningAllowed = true)
         assertTrue(promoter.isLearnedWord("machan"))
     }
+
+    @Test
+    fun plausibleTanglishFirstAttemptDoesNotAutoCorrectToEnglishWord() {
+        val shouldAutoCorrect = ConservativeAutocorrectPolicy.shouldAutoCorrect(
+            typedWord = "wardan",
+            isCorrectionEnabled = true,
+            isKnownOrLearnedWord = false,
+            isLearnedOrStagedWord = false,
+            topSuggestionWord = "warden",
+            topSuggestionScore = 190,
+            isTopSuggestionWhitelist = false,
+            isTopSuggestionShortcut = false,
+            isTopSuggestionAllowedBySpaceFilter = true,
+            runnerUpScore = 100,
+            normalizedScore = 0.72f,
+            baseThreshold = 0.185f
+        )
+
+        assertFalse(
+            "Plausible Tanglish word on first attempt must not auto-replace into English word",
+            shouldAutoCorrect
+        )
+    }
+
+    @Test
+    fun mediumConfidenceNonTanglishGuessDoesNotAutoCorrectUnderRaisedThreshold() {
+        val shouldAutoCorrect = ConservativeAutocorrectPolicy.shouldAutoCorrect(
+            typedWord = "wrden",
+            isCorrectionEnabled = true,
+            isKnownOrLearnedWord = false,
+            isLearnedOrStagedWord = false,
+            topSuggestionWord = "warden",
+            topSuggestionScore = 160,
+            isTopSuggestionWhitelist = false,
+            isTopSuggestionShortcut = false,
+            isTopSuggestionAllowedBySpaceFilter = true,
+            runnerUpScore = 90,
+            normalizedScore = 0.55f,
+            baseThreshold = 0.185f
+        )
+
+        assertFalse(
+            "Medium-confidence guess below raised 0.62 threshold must stay as Candidate",
+            shouldAutoCorrect
+        )
+    }
+
+    @Test
+    fun highConfidenceNonTanglishTypoStillAutoCorrects() {
+        val shouldAutoCorrect = ConservativeAutocorrectPolicy.shouldAutoCorrect(
+            typedWord = "wrden",
+            isCorrectionEnabled = true,
+            isKnownOrLearnedWord = false,
+            isLearnedOrStagedWord = false,
+            topSuggestionWord = "warden",
+            topSuggestionScore = 210,
+            isTopSuggestionWhitelist = false,
+            isTopSuggestionShortcut = false,
+            isTopSuggestionAllowedBySpaceFilter = true,
+            runnerUpScore = 90,
+            normalizedScore = 0.75f,
+            baseThreshold = 0.185f
+        )
+
+        assertTrue("High-confidence non-Tanglish typo should still auto-correct", shouldAutoCorrect)
+    }
 }

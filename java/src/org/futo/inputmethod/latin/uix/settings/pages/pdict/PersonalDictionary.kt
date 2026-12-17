@@ -124,7 +124,7 @@ fun WordPopupDialog(selectedWord: PersonalWord? = null, locale: Locale? = null) 
             }
         },
         onDismissRequest = {
-            navController!!.navigateUp()
+            navController?.navigateUp()
         },
         confirmButton = {
             val context = LocalContext.current
@@ -134,7 +134,7 @@ fun WordPopupDialog(selectedWord: PersonalWord? = null, locale: Locale? = null) 
                         onClick = {
                             val udictIo = UserDictionaryIO(context)
                             udictIo.remove(listOf(selectedWord))
-                            navController!!.navigateUp()
+                            navController?.navigateUp()
                         },
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                     ) {
@@ -145,7 +145,7 @@ fun WordPopupDialog(selectedWord: PersonalWord? = null, locale: Locale? = null) 
 
                 TextButton(
                     onClick = {
-                        navController!!.navigateUp()
+                        navController?.navigateUp()
                     }
                 ) {
                     Text(stringResource(R.string.action_emoji_clear_recent_emojis_cancel))

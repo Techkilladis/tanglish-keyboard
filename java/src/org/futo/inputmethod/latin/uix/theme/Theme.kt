@@ -21,6 +21,7 @@ import org.futo.inputmethod.latin.uix.LocalKeyboardScheme
 import org.futo.inputmethod.latin.uix.THEME_KEY
 import org.futo.inputmethod.latin.uix.actions.compatEmojiTypeface
 import org.futo.inputmethod.latin.uix.findActivity
+import org.futo.inputmethod.latin.uix.getSettingBlocking
 import org.futo.inputmethod.latin.uix.settings.useDataStoreValue
 import kotlin.math.sqrt
 
@@ -53,7 +54,9 @@ fun StatusBarColorSetter() {
     val backgroundColor = MaterialTheme.colorScheme.background
     val context = LocalContext.current
     LaunchedEffect(backgroundColor) {
-        applyWindowColors(findActivity(context)!!.window, backgroundColor.toArgb(), statusBar = false)
+        findActivity(context)?.window?.let { window ->
+            applyWindowColors(window, backgroundColor.toArgb(), statusBar = false)
+        }
     }
 }
 
@@ -122,4 +125,15 @@ fun UixThemeAuto(content: @Composable () -> Unit) {
     val colors = remember(theme.key) { theme.obtainColors(context) }
 
     UixThemeWrapper(colorScheme = colors, content)
+}
+
+/** Returns [surface, onSurface, primary] ARGB colors for legacy non-Compose popups. */
+fun getActiveThemePopupColors(context: Context): IntArray {
+    val theme = getThemeOption(context, context.getSettingBlocking(THEME_KEY)).orDefault(context)
+    val colors = theme.obtainColors(context)
+    return intArrayOf(
+        colors.keyboardContainer.toArgb(),
+        colors.onSurface.toArgb(),
+        colors.primary.toArgb(),
+    )
 }
