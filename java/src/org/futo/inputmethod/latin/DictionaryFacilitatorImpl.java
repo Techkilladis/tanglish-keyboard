@@ -83,7 +83,11 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             Locale.getDefault(),
             this::isWordInBaseLexiconExactCase,
             word -> kotlin.Unit.INSTANCE,
-            512
+            512,
+            () -> {
+                invalidateSwipeTries();
+                return kotlin.Unit.INSTANCE;
+            }
     );
     private final WordPairContextTracker mWordPairContextTracker = new WordPairContextTracker();
     private volatile CountDownLatch mLatchForWaitingLoadingMainDictionaries = new CountDownLatch(0);
@@ -110,9 +114,15 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
     private LruCache<String, Boolean> mValidSpellingWordWriteCache;
 
     private static boolean sTriesAreInvalid = false;
-    public static void onAnyBinaryDictionaryClosed() {
+    public static void invalidateSwipeTries() {
         sTriesAreInvalid = true;
-        swipeDecoderDictionary.invalidateTries();
+        if (swipeDecoderDictionary != null) {
+            swipeDecoderDictionary.invalidateTries();
+        }
+    }
+
+    public static void onAnyBinaryDictionaryClosed() {
+        invalidateSwipeTries();
     }
 
     @Override
@@ -833,6 +843,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             mLearnedWordPromoter.unlearn(word);
             mWordPairContextTracker.unlearnWord(word);
             removeWord(Dictionary.TYPE_USER_HISTORY, word);
+            invalidateSwipeTries();
         }
 
         // Update the spelling cache after unlearning. Words that are removed from user history
@@ -921,11 +932,13 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             updateSwipeLayoutAndDictsIfNeeded(Settings.getInstance().getCurrent(), keyboard);
 
             if(SwipeDecoderDictionary.canBeUsed()) {
+                SwipeDecoderDictionary.setLearnedWordsProvider(mLearnedWordPromoter::getLearnedWords);
                 final ArrayList<SuggestedWordInfo> dictionarySuggestions =
                         DictionaryFacilitatorImpl.swipeDecoderDictionary.getSuggestions(composedData, ngramContext,
                             inputStyle == SuggestedWords.INPUT_STYLE_TAIL_BATCH, getTrieWeights());
 
                 if (dictionarySuggestions != null) {
+                    applyPreferredCasingToSuggestions(dictionarySuggestions);
                     applyWordPairContextRanking(prevWord, dictionarySuggestions, true /* isBatchMode */);
                     suggestionResults.addAll(dictionarySuggestions);
                     if (null != suggestionResults.mRawSuggestions) {

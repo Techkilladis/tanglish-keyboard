@@ -6,11 +6,12 @@ import java.util.Locale
  * Coordinates two-stage Learned Word promotion from a temporary staging buffer
  * into the active Lexicon while preserving preferred casing and field-type gating.
  */
-class LearnedWordPromoter(
+class LearnedWordPromoter @JvmOverloads constructor(
     private var locale: Locale,
     private val isInBaseLexicon: (String) -> Boolean,
     private val onPromoteWord: (String) -> Unit,
-    private val maxStagingEntries: Int = 512
+    private val maxStagingEntries: Int = 512,
+    private val onLearnedLexiconChanged: () -> Unit = {}
 ) {
     enum class PromotionResult {
         STAGED,
@@ -38,6 +39,7 @@ class LearnedWordPromoter(
             stagingBuffer.remove(key)
             learnedWords[key] = effectiveWord
             onPromoteWord(effectiveWord)
+            onLearnedLexiconChanged()
             return PromotionResult.PROMOTED
         }
 
@@ -50,6 +52,7 @@ class LearnedWordPromoter(
             stagingBuffer.remove(key)
             learnedWords[key] = effectiveWord
             onPromoteWord(effectiveWord)
+            onLearnedLexiconChanged()
             return PromotionResult.PROMOTED
         }
 
@@ -68,8 +71,12 @@ class LearnedWordPromoter(
     fun unlearn(word: String) {
         val key = word.lowercase(locale)
         stagingBuffer.remove(key)
-        learnedWords.remove(key)
+        if (learnedWords.remove(key) != null) {
+            onLearnedLexiconChanged()
+        }
     }
+
+    fun getLearnedWords(): List<String> = learnedWords.values.toList()
 
     fun getPreferredCasing(word: String): String =
         learnedWords[word.lowercase(locale)] ?: word

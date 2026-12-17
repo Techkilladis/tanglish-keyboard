@@ -302,6 +302,9 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
 
 
         @JvmStatic
+        var learnedWordsProvider: (() -> List<String>)? = null
+
+        @JvmStatic
         fun updateKeyboard(keyboard: Keyboard) {
             prevKeyboard = keyboard
         }
@@ -510,13 +513,45 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
             Log.d("SwipeDecoderDictionary", "outputs = ${results.joinToString { "Word(\"${it.word}\", score=${it.score}, lm=${it.lmScore}, ctc=${it.ctcScore})" }}")
         }
 
-        val list = ArrayList<SuggestedWords.SuggestedWordInfo>(results.size)
+        val gesturePoints = ArrayList<SwipeLearnedWordHelper.Point>()
+        for (seg in left) {
+            for (i in seg.x.indices) {
+                gesturePoints.add(SwipeLearnedWordHelper.Point(seg.x[i], seg.y[i]))
+            }
+        }
+        for (seg in right) {
+            for (i in seg.x.indices) {
+                gesturePoints.add(SwipeLearnedWordHelper.Point(seg.x[i], seg.y[i]))
+            }
+        }
+        val twoLetterMatches = SwipeLearnedWordHelper.decodeTwoLetterLearnedWords(
+            points = gesturePoints,
+            layoutLetters = appliedLayoutInfo.letters,
+            layoutXs = appliedLayoutInfo.xs,
+            layoutYs = appliedLayoutInfo.ys,
+            learnedWords = learnedWordsProvider?.invoke().orEmpty()
+        )
+
+        val list = ArrayList<SuggestedWords.SuggestedWordInfo>(results.size + twoLetterMatches.size)
+        val seenLower = HashSet<String>()
+        val twoLetterScore = ((results.firstOrNull()?.score ?: 0.0f) * 1000.0f + 10001.0f).toInt()
+        twoLetterMatches.forEach { word ->
+            if (seenLower.add(word.lowercase())) {
+                list.add(SuggestedWords.SuggestedWordInfo(
+                    word, "", twoLetterScore, SuggestedWords.SuggestedWordInfo.KIND_CORRECTION, this, 0, 0
+                ).apply {
+                    mOriginatesFromSwipeModel = true
+                })
+            }
+        }
         results.forEach {
-            list.add(SuggestedWords.SuggestedWordInfo(
-                it.word, "", (it.score * 1000.0f + 10000.0f).toInt(), SuggestedWords.SuggestedWordInfo.KIND_CORRECTION, this, 0, 0
-            ).apply {
-                mOriginatesFromSwipeModel = true
-            })
+            if (seenLower.add(it.word.lowercase())) {
+                list.add(SuggestedWords.SuggestedWordInfo(
+                    it.word, "", (it.score * 1000.0f + 10000.0f).toInt(), SuggestedWords.SuggestedWordInfo.KIND_CORRECTION, this, 0, 0
+                ).apply {
+                    mOriginatesFromSwipeModel = true
+                })
+            }
         }
 
         return list
