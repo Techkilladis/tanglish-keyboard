@@ -1446,8 +1446,16 @@ public final class InputLogic {
 
         final boolean deleteWholeWords = event.isKeyRepeat()
                 && inputTransaction.mSettingsValues.mBackspaceModeHold == Settings.BACKSPACE_MODE_WORDS;
+        final boolean hasSelection = mConnection.hasSelection();
+        final boolean canRevertAutoReplacement = mLastComposedWord.canRevertCommit()
+                && inputTransaction.mSettingsValues.mBackspaceUndoesAutocorrect;
+        final TransliterationBackspacePolicy.BackspaceAction backspaceAction =
+                TransliterationBackspacePolicy.resolveAction(
+                        mWordComposer.isComposingWord(),
+                        hasSelection,
+                        canRevertAutoReplacement);
 
-        if (mWordComposer.isComposingWord() && !mConnection.hasSelection()) {
+        if (backspaceAction == TransliterationBackspacePolicy.BackspaceAction.EDIT_COMPOSING_BUFFER) {
             if (mWordComposer.isBatchMode()) {
                 final String rejectedSuggestion = mWordComposer.getTypedWord();
                 mWordComposer.reset(true);
@@ -1475,8 +1483,7 @@ public final class InputLogic {
             }
             inputTransaction.setRequiresUpdateSuggestions();
         } else {
-            if (mLastComposedWord.canRevertCommit()
-                    && inputTransaction.mSettingsValues.mBackspaceUndoesAutocorrect) {
+            if (backspaceAction == TransliterationBackspacePolicy.BackspaceAction.REVERT_AUTO_REPLACEMENT) {
                 final String lastComposedWord = mLastComposedWord.mTypedWord;
                 revertCommit(inputTransaction, inputTransaction.mSettingsValues);
                 StatsUtils.onRevertAutoCorrect(mImeHelper.getContext(), lastComposedWord);
@@ -1610,27 +1617,30 @@ public final class InputLogic {
                     int lengthToDelete =
                             Character.isSupplementaryCodePoint(codePointBeforeCursor) ? 2 : 1;
 
-                    // Handle emoji sequences (flags, etc)
+                    // Handle emoji and Tamil grapheme sequences
                     CharSequence textBeforeCursor = mConnection.getTextBeforeCursor(deleteWholeWords ? 48 : 8, 0);
                     if (textBeforeCursor != null && textBeforeCursor.length() > 0) {
-                        BreakIterator breakIterator;
-
-                        if(deleteWholeWords) {
-                            breakIterator = BreakIterator.getWordInstance();
+                        if (deleteWholeWords) {
+                            BreakIterator breakIterator = BreakIterator.getWordInstance();
+                            breakIterator.setText(textBeforeCursor.toString());
+                            int end = breakIterator.last();
+                            int start = breakIterator.previous();
+                            if (textBeforeCursor.subSequence(start, end).toString().equals(" ")) {
+                                start = breakIterator.previous();
+                            }
+                            if (start != BreakIterator.DONE) {
+                                lengthToDelete = end - start;
+                                textDeleted = textBeforeCursor.subSequence(start, end).toString();
+                            }
                         } else {
-                            breakIterator = BreakIterator.getCharacterInstance();
-                        }
-                        breakIterator.setText(textBeforeCursor.toString());
-                        int end = breakIterator.last();
-                        int start = breakIterator.previous();
-
-                        if(deleteWholeWords && textBeforeCursor.subSequence(start, end).toString().equals(" ")) {
-                            start = breakIterator.previous();
-                        }
-
-                        if (start != BreakIterator.DONE) {
-                            lengthToDelete = end - start;
-                            textDeleted = textBeforeCursor.subSequence(start, end).toString();
+                            final int graphemeLength =
+                                    TransliterationBackspacePolicy.lastGraphemeLength(textBeforeCursor);
+                            if (graphemeLength > 0) {
+                                lengthToDelete = graphemeLength;
+                                textDeleted = textBeforeCursor.subSequence(
+                                        textBeforeCursor.length() - graphemeLength,
+                                        textBeforeCursor.length()).toString();
+                            }
                         }
                     }
 
@@ -2819,7 +2829,8 @@ public final class InputLogic {
         // LastComposedWord#didCommitTypedWord by string equality of the remembered
         // strings.
         mLastComposedWord = mWordComposer.commitWord(commitType,
-                chosenWordWithSuggestions, separatorString, ngramContext);
+                chosenWordWithSuggestions, separatorString, ngramContext,
+                mImeHelper.isTransliterationMode());
         if (DebugFlags.DEBUG_ENABLED) {
             long runTimeMillis = System.currentTimeMillis() - startTimeMillis;
             Log.d(TAG, "commitChosenWord() : " + runTimeMillis + " ms to run "

@@ -12,6 +12,9 @@ import org.futo.inputmethod.latin.LatinIME
 import org.futo.inputmethod.latin.SuggestedWords
 import org.futo.inputmethod.latin.settings.Settings
 import org.futo.inputmethod.latin.uix.FloatingPreEdit
+import org.futo.inputmethod.latin.uix.SCRIPT_MODE_SETTING
+import org.futo.inputmethod.latin.uix.ScriptMode
+import org.futo.inputmethod.latin.uix.getSetting
 
 interface InputMethodConnectionProvider {
     fun getCurrentInputConnection(): InputConnection?
@@ -119,4 +122,7 @@ class IMEHelper(
     fun setPreedit(preEdit: FloatingPreEdit?) {
         latinIME.uixManager.setPreedit(preEdit)
     }
+
+    fun isTransliterationMode(): Boolean =
+        ScriptMode.fromStorageValue(context.getSetting(SCRIPT_MODE_SETTING)) == ScriptMode.TRANSLITERATION
 }

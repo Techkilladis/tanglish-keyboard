@@ -21,7 +21,7 @@ import android.text.TextUtils;
 import org.futo.inputmethod.event.Event;
 import org.futo.inputmethod.latin.common.InputPointers;
 import org.futo.inputmethod.latin.define.DecoderSpecificConstants;
-import org.futo.inputmethod.latin.inputlogic.ConservativeAutocorrectPolicy;
+import org.futo.inputmethod.latin.inputlogic.TransliterationBackspacePolicy;
 
 import java.util.ArrayList;
 
@@ -53,6 +53,8 @@ public final class LastComposedWord {
     public String mSeparatorString;
     public final NgramContext mNgramContext;
     public final int mCapitalizedMode;
+    public final int mCommitType;
+    public final boolean mIsTransliterationCommit;
     public final InputPointers mInputPointers =
             new InputPointers(DecoderSpecificConstants.DICTIONARY_MAX_WORD_LENGTH);
 
@@ -60,7 +62,8 @@ public final class LastComposedWord {
 
     public static final LastComposedWord NOT_A_COMPOSED_WORD =
             new LastComposedWord(new ArrayList<Event>(), null, "", "",
-            NOT_A_SEPARATOR, null, WordComposer.CAPS_MODE_OFF);
+            NOT_A_SEPARATOR, null, WordComposer.CAPS_MODE_OFF,
+            COMMIT_TYPE_USER_TYPED_WORD, false);
 
     // Warning: this is using the passed objects as is and fully expects them to be
     // immutable. Do not fiddle with their contents after you passed them to this constructor.
@@ -68,6 +71,15 @@ public final class LastComposedWord {
             final InputPointers inputPointers, final String typedWord,
             final CharSequence committedWord, final String separatorString,
             final NgramContext ngramContext, final int capitalizedMode) {
+        this(events, inputPointers, typedWord, committedWord, separatorString,
+                ngramContext, capitalizedMode, COMMIT_TYPE_DECIDED_WORD, false);
+    }
+
+    public LastComposedWord(final ArrayList<Event> events,
+            final InputPointers inputPointers, final String typedWord,
+            final CharSequence committedWord, final String separatorString,
+            final NgramContext ngramContext, final int capitalizedMode,
+            final int commitType, final boolean isTransliterationCommit) {
         if (inputPointers != null) {
             mInputPointers.copy(inputPointers);
         }
@@ -78,6 +90,8 @@ public final class LastComposedWord {
         mActive = true;
         mNgramContext = ngramContext;
         mCapitalizedMode = capitalizedMode;
+        mCommitType = commitType;
+        mIsTransliterationCommit = isTransliterationCommit;
     }
 
     public void deactivate() {
@@ -85,8 +99,13 @@ public final class LastComposedWord {
     }
 
     public boolean canRevertCommit() {
-        return mActive && ConservativeAutocorrectPolicy.canRevertAutoCorrection(
-                mTypedWord, mCommittedWord != null ? mCommittedWord.toString() : null);
+        return TransliterationBackspacePolicy.canRevertAutoReplacement(
+                mActive,
+                mCommitType,
+                mIsTransliterationCommit,
+                true,
+                mTypedWord,
+                mCommittedWord != null ? mCommittedWord.toString() : null);
     }
 
     private boolean didCommitTypedWord() {
