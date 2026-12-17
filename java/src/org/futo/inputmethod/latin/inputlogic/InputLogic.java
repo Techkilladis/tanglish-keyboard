@@ -2723,8 +2723,10 @@ public final class InputLogic {
 
         final SuggestedWordInfo autoCorrectionOrNull = mWordComposer.getAutoCorrectionOrNull();
         final String typedWord = mWordComposer.getTypedWord();
-        final String stringToCommit = (autoCorrectionOrNull != null)
-                ? autoCorrectionOrNull.mWord : typedWord;
+        final String stringToCommit = ConservativeAutocorrectPolicy.resolveCommitWord(
+                typedWord,
+                autoCorrectionOrNull != null ? autoCorrectionOrNull.mWord : null,
+                autoCorrectionOrNull != null);
         if (stringToCommit != null) {
             if (TextUtils.isEmpty(typedWord)) {
                 throw new RuntimeException("We have an auto-correction but the typed word "

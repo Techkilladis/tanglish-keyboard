@@ -21,6 +21,7 @@ import android.text.TextUtils;
 import org.futo.inputmethod.event.Event;
 import org.futo.inputmethod.latin.common.InputPointers;
 import org.futo.inputmethod.latin.define.DecoderSpecificConstants;
+import org.futo.inputmethod.latin.inputlogic.ConservativeAutocorrectPolicy;
 
 import java.util.ArrayList;
 
@@ -84,7 +85,8 @@ public final class LastComposedWord {
     }
 
     public boolean canRevertCommit() {
-        return mActive && !TextUtils.isEmpty(mCommittedWord) && !didCommitTypedWord();
+        return mActive && ConservativeAutocorrectPolicy.canRevertAutoCorrection(
+                mTypedWord, mCommittedWord != null ? mCommittedWord.toString() : null);
     }
 
     private boolean didCommitTypedWord() {

@@ -1076,6 +1076,14 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         return isValidWord(word, ALL_DICTIONARY_TYPES);
     }
 
+    @Override
+    public boolean isLearnedOrStagedWord(final String word) {
+        if (word == null || word.isEmpty()) {
+            return false;
+        }
+        return mLearnedWordPromoter.isLearnedWord(word) || mLearnedWordPromoter.isStaged(word);
+    }
+
     private boolean isValidWord(final String word, final String[] dictionariesToCheck) {
         if (TextUtils.isEmpty(word)) {
             return false;

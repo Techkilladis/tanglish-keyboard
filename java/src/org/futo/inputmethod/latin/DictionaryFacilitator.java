@@ -184,6 +184,10 @@ public interface DictionaryFacilitator {
 
     boolean isValidSuggestionWord(final String word);
 
+    default boolean isLearnedOrStagedWord(final String word) {
+        return false;
+    }
+
     boolean clearUserHistoryDictionary(final Context context);
 
     void flushUserHistoryDictionaries();

@@ -27,6 +27,7 @@ import org.futo.inputmethod.latin.SuggestedWords.SuggestedWordInfo;
 import org.futo.inputmethod.latin.common.Constants;
 import org.futo.inputmethod.latin.common.StringUtils;
 import org.futo.inputmethod.latin.define.DebugFlags;
+import org.futo.inputmethod.latin.inputlogic.ConservativeAutocorrectPolicy;
 import org.futo.inputmethod.latin.settings.SettingsValuesForSuggestion;
 import org.futo.inputmethod.latin.utils.AutoCorrectionUtils;
 import org.futo.inputmethod.latin.utils.BinaryDictionaryUtils;
@@ -164,6 +165,18 @@ public final class Suggest {
             final Locale locale, final SuggestionResults suggestionResults,
             final float autoCorrectionThreshold, final boolean numberRowActive
     ) {
+        return obtainNonBatchedInputSuggestedWords(wordComposer, inputStyleIfNotPrediction,
+                isCorrectionEnabled, sequenceNumber, locale, suggestionResults,
+                autoCorrectionThreshold, numberRowActive, false /* isLearnedOrStagedWord */);
+    }
+
+    public static SuggestedWords obtainNonBatchedInputSuggestedWords(
+            final WordComposer wordComposer, final int inputStyleIfNotPrediction,
+            final boolean isCorrectionEnabled, final int sequenceNumber,
+            final Locale locale, final SuggestionResults suggestionResults,
+            final float autoCorrectionThreshold, final boolean numberRowActive,
+            final boolean isLearnedOrStagedWord
+    ) {
         final String typedWordString = wordComposer.getTypedWord();
         final int trailingSingleQuotesCount =
                 StringUtils.getTrailingSingleQuotesCount(typedWordString);
@@ -258,20 +271,30 @@ public final class Suggest {
             hasAutoCorrection = false;
         } else {
             final SuggestedWordInfo firstSuggestion = suggestionResults.first();
-            if (suggestionResults.mFirstSuggestionExceedsConfidenceThreshold
-                    && firstOcurrenceOfTypedWordInSuggestions != 0) {
-                hasAutoCorrection = true;
-            } else if (!AutoCorrectionUtils.suggestionExceedsThreshold(
-                    firstSuggestion, consideredWord, autoCorrectionThreshold)) {
-                // Score is too low for autocorrect
-                hasAutoCorrection = false;
-            } else {
-                // We have a high score, so we need to check if this suggestion is in the correct
-                // form to allow auto-correcting to it in this language. For details of how this
-                // is determined, see #isAllowedByAutoCorrectionWithSpaceFilter.
-                // TODO: this should not have its own logic here but be handled by the dictionary.
-                hasAutoCorrection = isAllowedByAutoCorrectionWithSpaceFilter(firstSuggestion);
-            }
+            final boolean isTopWhitelist = firstSuggestion.isKindOf(SuggestedWordInfo.KIND_WHITELIST);
+            final float normalizedScore = isTopWhitelist
+                    ? 1.0f
+                    : BinaryDictionaryUtils.calcNormalizedScore(
+                            consideredWord, firstSuggestion.mWord, firstSuggestion.mScore);
+            final Integer runnerUpScore = suggestionsContainer.size() > 1
+                    ? suggestionsContainer.get(1).mScore
+                    : null;
+            final boolean isKnownOrLearnedWord =
+                    isLearnedOrStagedWord || sourceDictionaryOfRemovedWord != null;
+            hasAutoCorrection = ConservativeAutocorrectPolicy.shouldAutoCorrect(
+                    typedWordString,
+                    isCorrectionEnabled,
+                    isKnownOrLearnedWord,
+                    isLearnedOrStagedWord,
+                    firstSuggestion.mWord,
+                    firstSuggestion.mScore,
+                    isTopWhitelist,
+                    firstSuggestion.isKindOf(SuggestedWordInfo.KIND_SHORTCUT),
+                    isAllowedByAutoCorrectionWithSpaceFilter(firstSuggestion),
+                    runnerUpScore,
+                    normalizedScore,
+                    autoCorrectionThreshold
+            );
         }
 
         final SuggestedWordInfo typedWordInfo = new SuggestedWordInfo(typedWordString,
@@ -336,10 +359,13 @@ public final class Suggest {
                 settingsValuesForSuggestion, SESSION_ID_TYPING, inputStyleIfNotPrediction);
         final Locale locale = mDictionaryFacilitator.getPrimaryLocale();
 
+        final boolean isLearnedOrStagedWord =
+                mDictionaryFacilitator.isLearnedOrStagedWord(wordComposer.getTypedWord());
+
         callback.onGetSuggestedWords(
             obtainNonBatchedInputSuggestedWords(wordComposer, inputStyleIfNotPrediction,
                 isCorrectionEnabled, sequenceNumber, locale, suggestionResults, mAutoCorrectionThreshold,
-                    keyboard.mId.mNumberRow)
+                    keyboard.mId.mNumberRow, isLearnedOrStagedWord)
         );
     }
 
