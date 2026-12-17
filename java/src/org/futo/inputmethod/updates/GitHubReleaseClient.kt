@@ -46,6 +46,9 @@ object HttpUrlConnectionTextTransport : HttpGetTextTransport {
 @Serializable
 private data class GitHubReleasePayload(
     @SerialName("tag_name") val tagName: String = "",
+    val body: String = "",
+    val draft: Boolean = false,
+    val prerelease: Boolean = false,
     val assets: List<GitHubReleaseAsset> = emptyList()
 )
 
@@ -59,6 +62,7 @@ private data class GitHubReleaseAsset(
 object GitHubReleaseClient {
     private val json = Json { ignoreUnknownKeys = true }
     private val apkVersionRegex = Regex("""(?:^|[-_.])vc(\d+)\.apk$""", RegexOption.IGNORE_CASE)
+    private val patchVersionRegex = Regex("""(?:^|[-_.])patch[-_.]vc(\d+)-to-vc(\d+)\.bsdiff$""", RegexOption.IGNORE_CASE)
 
     fun fetchLatestRelease(
         transport: HttpGetTextTransport = HttpUrlConnectionTextTransport,
@@ -85,20 +89,56 @@ object GitHubReleaseClient {
             return null
         }
 
-        if (release.tagName.isBlank()) {
+        if (release.tagName.isBlank() || release.draft || release.prerelease) {
             return null
         }
 
+        var apkVersionCode: Int? = null
+        var apkUrl: String? = null
+        var apkSizeBytes = -1L
+        val patches = mutableListOf<Pair<UpdatePatch, Int>>()
+
         for (asset in release.assets) {
             if (asset.browserDownloadUrl.isBlank()) continue
-            val match = apkVersionRegex.find(asset.name) ?: continue
-            val versionCode = match.groupValues[1].toIntOrNull() ?: continue
-            return UpdateResult(
-                nextVersion = versionCode,
-                apkUrl = asset.browserDownloadUrl,
-                nextVersionString = release.tagName
-            )
+            if (apkUrl == null) {
+                val apkMatch = apkVersionRegex.find(asset.name)
+                if (apkMatch != null) {
+                    val parsedVersion = apkMatch.groupValues[1].toIntOrNull()
+                    if (parsedVersion != null) {
+                        apkVersionCode = parsedVersion
+                        apkUrl = asset.browserDownloadUrl
+                        apkSizeBytes = asset.size ?: -1L
+                        continue
+                    }
+                }
+            }
+            val patchMatch = patchVersionRegex.find(asset.name)
+            if (patchMatch != null) {
+                val fromVc = patchMatch.groupValues[1].toIntOrNull() ?: continue
+                val toVc = patchMatch.groupValues[2].toIntOrNull() ?: continue
+                patches.add(
+                    UpdatePatch(
+                        fromVersionCode = fromVc,
+                        patchUrl = asset.browserDownloadUrl,
+                        sizeBytes = asset.size ?: -1L
+                    ) to toVc
+                )
+            }
         }
-        return null
+
+        val resolvedVersion = apkVersionCode ?: return null
+        val resolvedApkUrl = apkUrl ?: return null
+        val matchingPatches = patches
+            .filter { (_, toVc) -> toVc == resolvedVersion }
+            .map { (patch, _) -> patch }
+
+        return UpdateResult(
+            nextVersion = resolvedVersion,
+            apkUrl = resolvedApkUrl,
+            nextVersionString = release.tagName,
+            apkSizeBytes = apkSizeBytes,
+            releaseNotes = release.body.trim(),
+            patches = matchingPatches
+        )
     }
 }

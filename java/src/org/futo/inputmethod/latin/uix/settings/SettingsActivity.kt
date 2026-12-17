@@ -50,7 +50,7 @@ import org.futo.inputmethod.latin.uix.theme.UixThemeAuto
 import org.futo.inputmethod.latin.uix.theme.getThemeOption
 import org.futo.inputmethod.latin.uix.theme.orDefault
 import org.futo.inputmethod.latin.xlm.ModelPaths
-import org.futo.inputmethod.updates.checkForUpdateAndSaveToPreferences
+import org.futo.inputmethod.updates.checkForUpdateOnLaunchIfNeeded
 import org.futo.inputmethod.v2keyboard.LayoutManager
 import java.io.File
 import kotlin.math.sqrt
@@ -234,7 +234,21 @@ class SettingsActivity : ComponentActivity(), DynamicThemeProviderOwner {
         }
 
         lifecycleScope.launch {
-            checkForUpdateAndSaveToPreferences(applicationContext)
+            val pendingUpdate = checkForUpdateOnLaunchIfNeeded(applicationContext)
+            if (pendingUpdate != null && intent?.getStringExtra("navDest") == null) {
+                for (i in 0 until 50) {
+                    delay(100L)
+                    val navigated = try {
+                        if (navController.currentDestination?.route != "update") {
+                            navController.navigate("update")
+                        }
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (navigated) break
+                }
+            }
         }
 
         lifecycleScope.launch {

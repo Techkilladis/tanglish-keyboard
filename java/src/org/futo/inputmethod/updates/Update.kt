@@ -42,6 +42,9 @@ import org.futo.inputmethod.latin.uix.settings.useDataStore
 
 val LAST_UPDATE_CHECK_RESULT = stringPreferencesKey("last_update_check_result")
 val LAST_UPDATE_CHECK_FAILED = booleanPreferencesKey("last_update_check_failed")
+val LAST_UPDATE_CHECK_TIME = longPreferencesKey("last_update_check_time")
+val UPDATE_PROMPT_SNOOZED_UNTIL = longPreferencesKey("update_prompt_snoozed_until")
+val UPDATE_PROMPT_SNOOZED_VERSION = intPreferencesKey("update_prompt_snoozed_version")
 
 val DISABLE_UPDATE_REMINDER = SettingsKey(booleanPreferencesKey("disable_update_reminder"), false)
 

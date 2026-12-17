@@ -118,4 +118,55 @@ class GitHubReleaseClientTest {
         }
         assertNull(GitHubReleaseClient.fetchLatestRelease(transport))
     }
+
+    @Test
+    fun fetchLatestReleaseParsesDeltaPatchesAndReleaseNotes() {
+        val payload = """
+            {
+              "tag_name": "v0.1.5",
+              "body": "Faster Tamil swipe & bug fixes",
+              "draft": false,
+              "prerelease": false,
+              "assets": [
+                {
+                  "name": "tanglish-keyboard-vc100005.apk",
+                  "browser_download_url": "https://example.com/tanglish-keyboard-vc100005.apk",
+                  "size": 120000000
+                },
+                {
+                  "name": "tanglish-keyboard-patch-vc100004-to-vc100005.bsdiff",
+                  "browser_download_url": "https://example.com/patch-100004.bsdiff",
+                  "size": 1500000
+                },
+                {
+                  "name": "tanglish-keyboard-patch-vc100003-to-vc100005.bsdiff",
+                  "browser_download_url": "https://example.com/patch-100003.bsdiff",
+                  "size": 2400000
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val result = GitHubReleaseClient.fetchLatestRelease(
+            transport = { _, _ -> HttpTextResponse(200, payload) }
+        )
+
+        assertNotNull(result)
+        assertEquals(100005, result!!.nextVersion)
+        assertEquals(120000000L, result.apkSizeBytes)
+        assertEquals("Faster Tamil swipe & bug fixes", result.releaseNotes)
+        assertEquals(2, result.patches.size)
+        assertEquals("https://example.com/patch-100004.bsdiff", result.patchFor(100004)?.patchUrl)
+        assertEquals(1500000L, result.patchFor(100004)?.sizeBytes)
+        assertNull(result.patchFor(100001))
+    }
+
+    @Test
+    fun fetchLatestReleaseIgnoresDraftAndPrerelease() {
+        val draftPayload = """{"tag_name":"v0.1.5","draft":true,"prerelease":false,"assets":[{"name":"app-vc100005.apk","browser_download_url":"https://example.com/a.apk"}]}"""
+        val prePayload = """{"tag_name":"v0.1.5","draft":false,"prerelease":true,"assets":[{"name":"app-vc100005.apk","browser_download_url":"https://example.com/a.apk"}]}"""
+
+        assertNull(GitHubReleaseClient.fetchLatestRelease(transport = { _, _ -> HttpTextResponse(200, draftPayload) }))
+        assertNull(GitHubReleaseClient.fetchLatestRelease(transport = { _, _ -> HttpTextResponse(200, prePayload) }))
+    }
 }

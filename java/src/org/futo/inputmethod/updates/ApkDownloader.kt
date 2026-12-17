@@ -84,7 +84,8 @@ object ApkDownloader {
         output: OutputStream,
         transport: HttpGetStreamTransport = HttpUrlConnectionStreamTransport,
         userAgent: String = DEFAULT_USER_AGENT,
-        onProgress: (Int) -> Unit = {}
+        onProgress: (Int) -> Unit = {},
+        onProgressBytes: (bytesDownloaded: Long, totalBytes: Long, progress: Int) -> Unit = { _, _, _ -> }
     ): ApkDownloadOutcome {
         val headers = mapOf("User-Agent" to userAgent)
         val response = try {
@@ -119,6 +120,7 @@ object ApkDownloader {
                     if (progress != lastProgress) {
                         lastProgress = progress
                         onProgress(progress)
+                        onProgressBytes(totalRead, res.contentLength, progress)
                     }
                 }
                 if (totalRead < res.contentLength) {
