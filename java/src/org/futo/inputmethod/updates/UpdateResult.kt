@@ -7,10 +7,20 @@ import kotlinx.serialization.json.Json
 import org.futo.inputmethod.latin.BuildConfig
 
 @Serializable
+data class UpdatePatch(
+    val fromVersionCode: Int,
+    val patchUrl: String,
+    val sizeBytes: Long = -1L
+)
+
+@Serializable
 data class UpdateResult(
     val nextVersion: Int,
     val apkUrl: String,
-    val nextVersionString: String
+    val nextVersionString: String,
+    val apkSizeBytes: Long = -1L,
+    val releaseNotes: String = "",
+    val patches: List<UpdatePatch> = emptyList()
 ) {
     fun isNewer(currentVersionCode: Int): Boolean {
         return nextVersion > currentVersionCode
@@ -18,6 +28,10 @@ data class UpdateResult(
 
     fun isNewer(): Boolean {
         return isNewer(currentVersion())
+    }
+
+    fun patchFor(currentVersionCode: Int): UpdatePatch? {
+        return patches.firstOrNull { it.fromVersionCode == currentVersionCode && it.patchUrl.isNotBlank() }
     }
 
     companion object {

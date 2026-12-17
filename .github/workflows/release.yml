@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   release:
-    name: Test, Build & Release Unstable APK
+    name: Test, Build & Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -48,7 +48,7 @@ jobs:
           echo "BRANCH_NAME=${{ github.ref_name }}" >> "$GITHUB_ENV"
 
       - name: Run JVM unit tests
-        run: ./gradlew testUnstableDebugUnitTest --no-daemon
+        run: ./gradlew testStableDebugUnitTest --no-daemon
 
       - name: Configure release signing
         env:
@@ -66,19 +66,50 @@ jobs:
             echo "Release signing secrets not configured; falling back to java/shared.keystore."
           fi
 
-      - name: Build unstableRelease APK
-        run: ./gradlew assembleUnstableRelease --no-daemon
+      - name: Build stableRelease APK
+        run: ./gradlew assembleStableRelease --no-daemon
 
       - name: Prepare release APK asset
         run: |
-          APK_SOURCE="$(find build/outputs/apk/unstable/release -maxdepth 1 -name '*.apk' | head -n 1)"
+          APK_SOURCE="$(find build/outputs/apk/stable/release -maxdepth 1 -name '*.apk' | head -n 1)"
           if [ -z "$APK_SOURCE" ] || [ ! -f "$APK_SOURCE" ]; then
-            echo "Error: unstableRelease APK not found in build/outputs/apk/unstable/release" >&2
+            echo "Error: stableRelease APK not found in build/outputs/apk/stable/release" >&2
             exit 1
           fi
-          APK_ASSET="tanglish-keyboard-unstable-vc${VERSION_CODE}.apk"
+          APK_ASSET="tanglish-keyboard-vc${VERSION_CODE}.apk"
           cp "$APK_SOURCE" "$APK_ASSET"
           echo "APK_ASSET=${APK_ASSET}" >> "$GITHUB_ENV"
+
+      - name: Generate binary delta patches from last 3 stable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bsdiff
+          mkdir -p prev_apks patches
+          NEW_SIZE=$(stat -c%s "$APK_ASSET")
+          TAGS=$(gh release list --exclude-drafts --exclude-pre-releases --limit 3 --json tagName --jq '.[].tagName' || true)
+          for PREV_TAG in $TAGS; do
+            echo "Checking previous release ${PREV_TAG}..."
+            if gh release download "$PREV_TAG" --pattern "tanglish-keyboard-vc*.apk" --dir prev_apks; then
+              OLD_APK=$(find prev_apks -maxdepth 1 -name 'tanglish-keyboard-vc*.apk' | head -n 1)
+              if [ -n "$OLD_APK" ] && [ -f "$OLD_APK" ]; then
+                OLD_VC=$(basename "$OLD_APK" | sed -n 's/.*vc\([0-9][0-9]*\)\.apk/\1/p')
+                if [ -n "$OLD_VC" ] && [ "$OLD_VC" != "$VERSION_CODE" ]; then
+                  PATCH_FILE="patches/tanglish-keyboard-patch-vc${OLD_VC}-to-vc${VERSION_CODE}.bsdiff"
+                  bsdiff "$OLD_APK" "$APK_ASSET" "$PATCH_FILE"
+                  PATCH_SIZE=$(stat -c%s "$PATCH_FILE")
+                  if [ "$PATCH_SIZE" -lt "$NEW_SIZE" ]; then
+                    echo "Generated patch ${PATCH_FILE} (${PATCH_SIZE} bytes vs ${NEW_SIZE} bytes full APK)"
+                  else
+                    echo "Patch ${PATCH_FILE} is not smaller than full APK; discarding."
+                    rm -f "$PATCH_FILE"
+                  fi
+                fi
+                rm -f "$OLD_APK"
+              fi
+            fi
+          done
 
       - name: Clean up signing files
         if: always()
@@ -88,8 +119,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="dev-${{ github.run_number }}"
-          gh release create "$TAG" "$APK_ASSET" \
-            --title "Tanglish Keyboard ${VERSION_NAME} (${TAG})" \
-            --notes "Automated unstable release build \`${VERSION_NAME}\` (versionCode \`${VERSION_CODE}\`) from \`${GITHUB_SHA}\`." \
+          TAG="v${VERSION_NAME}"
+          ASSETS=("$APK_ASSET")
+          shopt -s nullglob
+          for PATCH in patches/*.bsdiff; do
+            ASSETS+=("$PATCH")
+          done
+          shopt -u nullglob
+          gh release create "$TAG" "${ASSETS[@]}" \
+            --title "Tanglish Keyboard ${TAG}" \
+            --notes "Release build \`${VERSION_NAME}\` (versionCode \`${VERSION_CODE}\`) from \`${GITHUB_SHA}\`." \
             --latest

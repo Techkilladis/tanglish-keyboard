@@ -25,27 +25,60 @@ suspend fun checkForUpdate(): UpdateResult? {
     }
 }
 
+const val AUTO_CHECK_INTERVAL_MS = 1000L * 60L * 60L * 24L
+const val UPDATE_PROMPT_SNOOZE_MS = 1000L * 60L * 60L * 24L
+
 suspend fun checkForUpdateAndSaveToPreferences(context: Context): Boolean {
     val updateResult = checkForUpdate()
+    val now = System.currentTimeMillis()
     if(updateResult != null) {
         withContext(Dispatchers.IO) {
             context.dataStore.edit {
                 it[LAST_UPDATE_CHECK_RESULT] = Json.encodeToString(updateResult)
                 it[LAST_UPDATE_CHECK_FAILED] = false
-                it[DEFER_MANUAL_UPDATE_UNTIL] = System.currentTimeMillis() + MANUAL_UPDATE_PERIOD_MS
+                it[LAST_UPDATE_CHECK_TIME] = now
+                it[DEFER_MANUAL_UPDATE_UNTIL] = now + MANUAL_UPDATE_PERIOD_MS
             }
         }
         return true
     } else {
         context.dataStore.edit {
             it[LAST_UPDATE_CHECK_FAILED] = true
+            it[LAST_UPDATE_CHECK_TIME] = now
 
             if(it[DEFER_MANUAL_UPDATE_UNTIL] == null) {
-                it[DEFER_MANUAL_UPDATE_UNTIL] = System.currentTimeMillis() + MANUAL_UPDATE_PERIOD_MS
+                it[DEFER_MANUAL_UPDATE_UNTIL] = now + MANUAL_UPDATE_PERIOD_MS
             }
         }
 
         return false
+    }
+}
+
+suspend fun checkForUpdateOnLaunchIfNeeded(context: Context): UpdateResult? {
+    if(!BuildConfig.UPDATE_CHECKING || !BuildConfig.UPDATE_CHECKING_NETWORK) return null
+
+    val now = System.currentTimeMillis()
+    val lastCheckTime = context.getSetting(LAST_UPDATE_CHECK_TIME, 0L)
+    if (now - lastCheckTime >= AUTO_CHECK_INTERVAL_MS) {
+        checkForUpdateAndSaveToPreferences(context)
+    }
+
+    val saved = retrieveSavedLastUpdateCheckResult(context) ?: return null
+    if (!saved.isNewer()) return null
+
+    val snoozedVersion = context.getSetting(UPDATE_PROMPT_SNOOZED_VERSION, 0)
+    val snoozedUntil = context.getSetting(UPDATE_PROMPT_SNOOZED_UNTIL, 0L)
+    if (snoozedVersion == saved.nextVersion && now < snoozedUntil) {
+        return null
+    }
+    return saved
+}
+
+suspend fun snoozeUpdatePrompt(context: Context, versionCode: Int) {
+    context.dataStore.edit {
+        it[UPDATE_PROMPT_SNOOZED_VERSION] = versionCode
+        it[UPDATE_PROMPT_SNOOZED_UNTIL] = System.currentTimeMillis() + UPDATE_PROMPT_SNOOZE_MS
     }
 }
 
