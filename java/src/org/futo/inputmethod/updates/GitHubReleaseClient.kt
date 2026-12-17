@@ -8,6 +8,8 @@ import java.net.URL
 
 const val GITHUB_LATEST_RELEASE_URL =
     "https://api.github.com/repos/Techkilladis/tanglish-keyboard/releases/latest"
+const val GITHUB_RELEASES_PAGE_URL =
+    "https://github.com/Techkilladis/tanglish-keyboard/releases"
 private const val DEFAULT_USER_AGENT = "Tanglish-Keyboard-Updater"
 private const val DEFAULT_CONNECT_TIMEOUT_MS = 10_000
 private const val DEFAULT_READ_TIMEOUT_MS = 10_000
