@@ -162,6 +162,11 @@ public interface DictionaryFacilitator {
                           @Nonnull final NgramContext ngramContext, final long timeStampInSeconds,
                           final boolean blockPotentiallyOffensive);
 
+    void addToUserHistory(final String suggestion, final boolean wasAutoCapitalized,
+                          @Nonnull final NgramContext ngramContext, final long timeStampInSeconds,
+                          final boolean blockPotentiallyOffensive,
+                          final boolean isExplicitCandidateTap);
+
     void unlearnFromUserHistory(final String word,
             @Nonnull final NgramContext ngramContext, final long timeStampInSeconds,
             final int eventType);

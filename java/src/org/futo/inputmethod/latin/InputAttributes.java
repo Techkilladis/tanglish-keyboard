@@ -27,6 +27,7 @@ import android.view.inputmethod.EditorInfo;
 import androidx.annotation.Nullable;
 
 import org.futo.inputmethod.latin.common.StringUtils;
+import org.futo.inputmethod.latin.personalization.InputFieldLearningPolicy;
 import org.futo.inputmethod.latin.utils.InputTypeUtils;
 
 import java.util.ArrayList;
@@ -198,6 +199,12 @@ public final class InputAttributes {
 
     public boolean isTypeNull() {
         return InputType.TYPE_NULL == mInputType;
+    }
+
+    public boolean isLearningAllowed(final boolean usePersonalizedDicts) {
+        final int imeOptions = mEditorInfo != null ? mEditorInfo.imeOptions : 0;
+        return InputFieldLearningPolicy.isLearningAllowed(
+                mInputType, imeOptions, mIsCodeField, usePersonalizedDicts);
     }
 
     public boolean isSameInputType(final EditorInfo editorInfo) {

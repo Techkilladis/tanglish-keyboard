@@ -144,7 +144,8 @@ class GeneralIME(val helper: IMEHelper) : IMEInterface, WordLearner, SuggestionS
         dictionaryFacilitator.addToUserHistory(
             word, wasCapitalized,
             ngramContext, timestamp,
-            blockOffensive
+            blockOffensive,
+            importance >= 1
         )
 
         if (settings.current.mTransformerPredictionEnabled) {

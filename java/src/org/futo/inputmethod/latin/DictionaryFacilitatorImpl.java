@@ -34,6 +34,7 @@ import org.futo.inputmethod.latin.common.ComposedData;
 import org.futo.inputmethod.latin.common.Constants;
 import org.futo.inputmethod.latin.common.StringUtils;
 import org.futo.inputmethod.latin.permissions.PermissionsUtil;
+import org.futo.inputmethod.latin.personalization.LearnedWordPromoter;
 import org.futo.inputmethod.latin.personalization.UserHistoryDictionary;
 import org.futo.inputmethod.latin.settings.Settings;
 import org.futo.inputmethod.latin.settings.SettingsValues;
@@ -77,6 +78,12 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
     @androidx.annotation.Nullable
     private EmailDictionary mEmailDictionary = null;
     private List<DictionaryGroup> mDictionaryGroups = new ArrayList<>();
+    private final LearnedWordPromoter mLearnedWordPromoter = new LearnedWordPromoter(
+            Locale.getDefault(),
+            this::isWordInBaseLexiconExactCase,
+            word -> kotlin.Unit.INSTANCE,
+            512
+    );
     private volatile CountDownLatch mLatchForWaitingLoadingMainDictionaries = new CountDownLatch(0);
     // To synchronize assigning mDictionaryGroup to ensure closing dictionaries.
     private final Object mLock = new Object();
@@ -678,12 +685,23 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         }
     }
 
+    @Override
     public void addToUserHistory(final String suggestion, final boolean wasAutoCapitalized,
             @Nonnull final NgramContext ngramContext, final long timeStampInSeconds,
             final boolean blockPotentiallyOffensive) {
-        // Update the spelling cache before learning. Words that are not yet added to user history
-        // and appear in no other language model are not considered valid.
-        putWordIntoValidSpellingWordCache("addToUserHistory", suggestion);
+        addToUserHistory(suggestion, wasAutoCapitalized, ngramContext, timeStampInSeconds,
+                blockPotentiallyOffensive, false /* isExplicitCandidateTap */);
+    }
+
+    @Override
+    public void addToUserHistory(final String suggestion, final boolean wasAutoCapitalized,
+            @Nonnull final NgramContext ngramContext, final long timeStampInSeconds,
+            final boolean blockPotentiallyOffensive, final boolean isExplicitCandidateTap) {
+        final SettingsValues currentSettings = Settings.getInstance().getCurrent();
+        final boolean isLearningAllowed = currentSettings == null || currentSettings.isPersonalizationEnabled();
+        if (!isLearningAllowed) {
+            return;
+        }
 
         final String[] words = suggestion.split(Constants.WORD_SEPARATOR);
         NgramContext ngramContextForCurrentWord = ngramContext;
@@ -692,15 +710,40 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
                 getMostConfidentLocale());
         if(mostConfidentDictionary == null) return;
         if(mostConfidentDictionary.mConfidence == 0 && mDictionaryGroups.size() > 1) return;
+        mLearnedWordPromoter.setLocale(mostConfidentDictionary.mLocale);
         for (int i = 0; i < words.length; i++) {
             final String currentWord = words[i];
             final boolean wasCurrentWordAutoCapitalized = i == 0 && wasAutoCapitalized;
-            addWordToUserHistory(mostConfidentDictionary, ngramContextForCurrentWord, currentWord,
-                    wasCurrentWordAutoCapitalized, (int) timeStampInSeconds,
-                    blockPotentiallyOffensive);
+            final LearnedWordPromoter.PromotionResult result = mLearnedWordPromoter.recordCommittedWord(
+                    currentWord, wasCurrentWordAutoCapitalized, isExplicitCandidateTap, true);
+            if (result == LearnedWordPromoter.PromotionResult.PROMOTED
+                    || result == LearnedWordPromoter.PromotionResult.ALREADY_IN_LEXICON) {
+                final String wordToPersist = wasCurrentWordAutoCapitalized
+                        ? currentWord.toLowerCase(mostConfidentDictionary.mLocale)
+                        : mLearnedWordPromoter.getPreferredCasing(currentWord);
+                putWordIntoValidSpellingWordCache("addToUserHistory", wordToPersist);
+                addWordToUserHistory(mostConfidentDictionary, ngramContextForCurrentWord, wordToPersist,
+                        wasCurrentWordAutoCapitalized, (int) timeStampInSeconds,
+                        blockPotentiallyOffensive);
+            }
             ngramContextForCurrentWord =
                     ngramContextForCurrentWord.getNextNgramContext(new WordInfo(currentWord));
         }
+    }
+
+    private boolean isWordInBaseLexiconExactCase(final String word) {
+        final int maxFreq = getFrequency(word);
+        if (maxFreq <= 0) {
+            return false;
+        }
+        final String lowerCasedWord = word.toLowerCase(getPrimaryLocale());
+        if (!word.equals(lowerCasedWord)) {
+            final int lowerCaseFreq = getFrequency(lowerCasedWord);
+            if (maxFreq < lowerCaseFreq && lowerCaseFreq >= CAPITALIZED_FORM_MAX_PROBABILITY_FOR_INSERT) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void putWordIntoValidSpellingWordCache(
@@ -754,21 +797,8 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
                 secondWord = lowerCasedWord;
             }
         } else {
-            // HACK: We'd like to avoid adding the capitalized form of common words to the User
-            // History dictionary in order to avoid suggesting them until the dictionary
-            // consolidation is done.
-            // TODO: Remove this hack when ready.
-            final int lowerCaseFreqInMainDict = dictionaryGroup.hasDict(Dictionary.TYPE_MAIN,
-                    null /* account */) ?
-                    dictionaryGroup.getDict(Dictionary.TYPE_MAIN).getFrequency(lowerCasedWord) :
-                    Dictionary.NOT_A_PROBABILITY;
-            if (maxFreq < lowerCaseFreqInMainDict
-                    && lowerCaseFreqInMainDict >= CAPITALIZED_FORM_MAX_PROBABILITY_FOR_INSERT) {
-                // Use lower cased word as the word can be a distracter of the popular word.
-                secondWord = lowerCasedWord;
-            } else {
-                secondWord = word;
-            }
+            // Preserve the user's exact preferred casing for promoted Learned Words and acronyms.
+            secondWord = word;
         }
         // We demote unrecognized words (frequency < 0, below) by specifying them as "invalid".
         // We don't add words with 0-frequency (assuming they would be profanity etc.).
@@ -795,6 +825,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             final int eventType) {
         // TODO: Decide whether or not to remove the word on EVENT_BACKSPACE.
         if (eventType != Constants.EVENT_BACKSPACE) {
+            mLearnedWordPromoter.unlearn(word);
             removeWord(Dictionary.TYPE_USER_HISTORY, word);
         }
 
@@ -912,6 +943,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
                                 proximityInfoHandle, settingsValuesForSuggestion, sessionId,
                                 weightForLocale, weightOfLangModelVsSpatialModel);
                 if (null == dictionarySuggestions) continue;
+                applyPreferredCasingToSuggestions(dictionarySuggestions);
                 suggestionResults.addAll(dictionarySuggestions);
                 if (null != suggestionResults.mRawSuggestions) {
                     suggestionResults.mRawSuggestions.addAll(dictionarySuggestions);
@@ -919,6 +951,23 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             }
         }
         return suggestionResults;
+    }
+
+    private void applyPreferredCasingToSuggestions(final ArrayList<SuggestedWordInfo> suggestions) {
+        for (int i = 0; i < suggestions.size(); i++) {
+            final SuggestedWordInfo info = suggestions.get(i);
+            final String preferred = mLearnedWordPromoter.getPreferredCasing(info.mWord);
+            if (!preferred.equals(info.mWord)) {
+                final SuggestedWordInfo updated = new SuggestedWordInfo(
+                        preferred, info.mPrevWordsContext, info.mScore, info.mKindAndFlags,
+                        info.mSourceDict, info.mIndexOfTouchPointOfSecondWord,
+                        info.mAutoCommitFirstWordConfidence, info.mCandidateIndex,
+                        info.mCandidateDescription);
+                updated.mOriginatesFromTransformerLM = info.mOriginatesFromTransformerLM;
+                updated.mOriginatesFromSwipeModel = info.mOriginatesFromSwipeModel;
+                suggestions.set(i, updated);
+            }
+        }
     }
 
     private void addEmojiSuggestionsForSwipe(SuggestionResults results, SuggestedWordInfo topWord) {

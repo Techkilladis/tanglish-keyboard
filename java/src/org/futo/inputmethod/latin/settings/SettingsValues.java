@@ -303,7 +303,7 @@ public class SettingsValues {
     }
 
     public boolean isPersonalizationEnabled() {
-        return mUsePersonalizedDicts;
+        return mInputAttributes.isLearningAllowed(mUsePersonalizedDicts);
     }
 
     public boolean isWordSeparator(final int code) {
