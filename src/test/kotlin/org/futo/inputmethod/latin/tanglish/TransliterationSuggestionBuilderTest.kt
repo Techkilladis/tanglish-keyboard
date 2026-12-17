@@ -1,5 +1,8 @@
 package org.futo.inputmethod.latin.tanglish
 
+import org.futo.inputmethod.latin.Dictionary
+import org.futo.inputmethod.latin.SuggestedWords
+import org.futo.inputmethod.latin.SuggestedWords.SuggestedWordInfo
 import org.futo.inputmethod.latin.personalization.WordPairContextTracker
 import org.futo.inputmethod.latin.uix.ScriptMode
 import org.junit.Assert.assertEquals
@@ -62,5 +65,125 @@ class TransliterationSuggestionBuilderTest {
 
         assertTrue(acronymResult.isTransliterated)
         assertTrue(acronymResult.candidates.any { it.isLiteralFallback && it.word == "API" })
+    }
+
+    @Test
+    fun slideTypingInTransliterationModeProducesTamilCandidatesAndLiteralFallback() {
+        val engine = TamilTransliterationEngine()
+        val builder = TransliterationSuggestionBuilder(engine)
+
+        val result = builder.buildStripCandidates(
+            scriptMode = ScriptMode.TRANSLITERATION,
+            typedWord = "vanakkam",
+            previousWord = null,
+            baseCandidates = listOf("vanakkam", "vacation"),
+            isBatchMode = true,
+            maxTotalCandidates = 5
+        )
+
+        assertTrue(result.isTransliterated)
+        assertEquals("வணக்கம்", result.candidates.first().word)
+        assertFalse(result.candidates.first().isLiteralFallback)
+        val fallbackIndex = result.candidates.indexOfFirst { it.isLiteralFallback && it.word == "vanakkam" }
+        assertTrue("Literal Fallback should appear in visible strip slots, was at $fallbackIndex", fallbackIndex in 1..2)
+    }
+
+    @Test
+    fun applyToSuggestedWordsTranslatesBatchSlideTypingCandidatesAndKeepsLiteralFallback() {
+        val tracker = WordPairContextTracker()
+        tracker.recordWordPair("நல்ல", "கலை", isLearningAllowed = true)
+        tracker.recordWordPair("நல்ல", "கலை", isLearningAllowed = true)
+        tracker.recordWordPair("நல்ல", "கலை", isLearningAllowed = true)
+        tracker.recordWordPair("நல்ல", "கலை", isLearningAllowed = true)
+
+        val engine = TamilTransliterationEngine(wordPairContextTracker = tracker)
+        val builder = TransliterationSuggestionBuilder(engine)
+
+        val swipePrimary = SuggestedWordInfo(
+            "kalai",
+            "",
+            1200,
+            SuggestedWordInfo.KIND_CORRECTION,
+            Dictionary.DICTIONARY_USER_TYPED,
+            SuggestedWordInfo.NOT_AN_INDEX,
+            SuggestedWordInfo.NOT_A_CONFIDENCE
+        ).apply { mOriginatesFromSwipeModel = true }
+        val swipeSecondary = SuggestedWordInfo(
+            "kali",
+            "",
+            1000,
+            SuggestedWordInfo.KIND_CORRECTION,
+            Dictionary.DICTIONARY_USER_TYPED,
+            SuggestedWordInfo.NOT_AN_INDEX,
+            SuggestedWordInfo.NOT_A_CONFIDENCE
+        ).apply { mOriginatesFromSwipeModel = true }
+
+        val batchSuggestedWords = SuggestedWords(
+            arrayListOf(swipePrimary, swipeSecondary),
+            null,
+            swipePrimary,
+            true,
+            false,
+            false,
+            SuggestedWords.INPUT_STYLE_TAIL_BATCH,
+            1
+        )
+
+        val translitResult = builder.applyToSuggestedWords(
+            suggestedWords = batchSuggestedWords,
+            scriptMode = ScriptMode.TRANSLITERATION,
+            previousWord = "நல்ல"
+        )
+
+        assertEquals(SuggestedWords.INPUT_STYLE_TAIL_BATCH, translitResult.mInputStyle)
+        assertEquals("கலை", translitResult.getWord(0))
+        assertTrue(translitResult.getInfo(0).mOriginatesFromSwipeModel)
+        val fallback = translitResult.mSuggestedWordInfoList.firstOrNull { it.mWord == "kalai" }
+        assertTrue("Literal Fallback should be present in SuggestedWords", fallback != null)
+        assertTrue("Literal Fallback must not be KIND_TYPED in batch mode", fallback!!.kind != SuggestedWordInfo.KIND_TYPED)
+
+        val romanizedResult = builder.applyToSuggestedWords(
+            suggestedWords = batchSuggestedWords,
+            scriptMode = ScriptMode.ROMANIZED,
+            previousWord = "நல்ல"
+        )
+        assertEquals("kalai", romanizedResult.getWord(0))
+    }
+
+    @Test
+    fun updateBatchSlideTypingWithNullTypedWordInfoPreservesLiteralFallbackForEnglishMatch() {
+        val engine = TamilTransliterationEngine()
+        val builder = TransliterationSuggestionBuilder(engine)
+
+        val swipeMatch = SuggestedWordInfo(
+            "hello",
+            "",
+            1100,
+            SuggestedWordInfo.KIND_CORRECTION,
+            Dictionary.DICTIONARY_USER_TYPED,
+            SuggestedWordInfo.NOT_AN_INDEX,
+            SuggestedWordInfo.NOT_A_CONFIDENCE
+        ).apply { mOriginatesFromSwipeModel = true }
+
+        val updateBatchWords = SuggestedWords(
+            arrayListOf(swipeMatch),
+            null,
+            null,
+            true,
+            false,
+            false,
+            SuggestedWords.INPUT_STYLE_UPDATE_BATCH,
+            2
+        )
+
+        val result = builder.applyToSuggestedWords(
+            suggestedWords = updateBatchWords,
+            scriptMode = ScriptMode.TRANSLITERATION,
+            previousWord = null
+        )
+
+        assertEquals(SuggestedWords.INPUT_STYLE_UPDATE_BATCH, result.mInputStyle)
+        assertTrue(result.mSuggestedWordInfoList.any { it.mWord == "hello" && it.kind != SuggestedWordInfo.KIND_TYPED })
+        assertTrue(result.getWord(0).any { it in '\u0B80'..'\u0BFF' })
     }
 }
