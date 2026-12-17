@@ -149,6 +149,9 @@
     <string name="action_kind_disabled">Hidden Actions</string>
 
     <!-- Keyboard themes -->
+    <string name="theme_neo_tactile_ink_system">Neo-Tactile Ink (Auto)</string>
+    <string name="theme_neo_tactile_ink_dark">Neo-Tactile Ink (True Black)</string>
+    <string name="theme_neo_tactile_ink_light">Neo-Tactile Ink (Warm Alabaster)</string>
     <string name="theme_default_dark">Dark Mode</string>
     <string name="theme_default_light">Light Mode</string>
     <string name="theme_amoled_dark">AMOLED Dark Purple</string>

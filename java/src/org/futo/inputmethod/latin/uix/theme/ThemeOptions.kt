@@ -21,6 +21,9 @@ import org.futo.inputmethod.latin.uix.theme.presets.DynamicSystemTheme
 import org.futo.inputmethod.latin.uix.theme.presets.Emerald
 import org.futo.inputmethod.latin.uix.theme.presets.Gradient1
 import org.futo.inputmethod.latin.uix.theme.presets.HotDog
+import org.futo.inputmethod.latin.uix.theme.presets.NeoTactileInkDark
+import org.futo.inputmethod.latin.uix.theme.presets.NeoTactileInkLight
+import org.futo.inputmethod.latin.uix.theme.presets.NeoTactileInkSystem
 import org.futo.inputmethod.latin.uix.theme.presets.Snowfall
 import org.futo.inputmethod.latin.uix.theme.presets.SteelGray
 import org.futo.inputmethod.latin.uix.theme.presets.Sunflower
@@ -37,6 +40,10 @@ data class ThemeOption(
 )
 
 val ThemeOptions = mapOf(
+    NeoTactileInkSystem.key to NeoTactileInkSystem,
+    NeoTactileInkDark.key to NeoTactileInkDark,
+    NeoTactileInkLight.key to NeoTactileInkLight,
+
     DefaultDarkScheme.key to DefaultDarkScheme,
     DefaultLightScheme.key to DefaultLightScheme,
 
@@ -71,11 +78,7 @@ fun defaultThemeOption(context: Context): ThemeOption =
     if(context.resources.getBoolean(R.bool.use_dev_styling)) {
         DevTheme
     } else {
-        if(DynamicSystemTheme.available(context)) {
-            DynamicSystemTheme
-        } else {
-            DefaultDarkScheme
-        }
+        NeoTactileInkSystem
     }
 
 fun getThemeOption(context: Context, key: String): ThemeOption? {

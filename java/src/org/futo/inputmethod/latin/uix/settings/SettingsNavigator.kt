@@ -1,7 +1,11 @@
 package org.futo.inputmethod.latin.uix.settings
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.navigation.NavGraphBuilder
@@ -132,10 +136,18 @@ fun SettingsNavigator(
         NavHost(
             navController = navController,
             startDestination = "home",
-            enterTransition = { EnterTransition.None },
-            exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
-            popExitTransition = { ExitTransition.None }
+            enterTransition = {
+                fadeIn(tween(180)) + slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 16 }
+            },
+            exitTransition = {
+                fadeOut(tween(120))
+            },
+            popEnterTransition = {
+                fadeIn(tween(160))
+            },
+            popExitTransition = {
+                fadeOut(tween(140)) + slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { it / 16 }
+            }
         ) {
             with(NavGraphBuilderWrapper(this)) {
                 composable<Route.AddLayout> { SelectLayoutsScreen(nav, it.lang.toLocale()) }

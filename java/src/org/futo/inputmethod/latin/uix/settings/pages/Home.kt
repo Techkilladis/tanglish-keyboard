@@ -1,29 +1,41 @@
 package org.futo.inputmethod.latin.uix.settings.pages
 
 import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -32,6 +44,7 @@ import androidx.navigation.compose.rememberNavController
 import org.futo.inputmethod.latin.ATLCompat
 import org.futo.inputmethod.latin.BuildConfig
 import org.futo.inputmethod.latin.R
+import org.futo.inputmethod.latin.uix.LocalKeyboardScheme
 import org.futo.inputmethod.latin.uix.LocalNavController
 import org.futo.inputmethod.latin.uix.SYSTEM_VOICE_INPUT_PACKAGE
 import org.futo.inputmethod.latin.uix.TextEditPopupActivity
@@ -103,25 +116,6 @@ val HomeScreenLite = UserSettingsMenu(
             icon = R.drawable.text_prediction
         ),
 
-        UserSetting(
-            name = R.string.voice_input_settings_title
-        ) {
-            val navController = LocalNavController.current
-            val useExternal = useDataStoreValue(USE_SYSTEM_VOICE_INPUT)
-            val externalPkg = useDataStoreValue(SYSTEM_VOICE_INPUT_PACKAGE)
-            val name = usePackageReadableName(externalPkg)
-
-            NavigationItem(
-                title = stringResource(R.string.voice_input_settings_title),
-                style = NavigationItemStyle.HomePrimary,
-                subtitle = if(useExternal && name != null) {
-                    stringResource(R.string.voice_input_settings_builtin_disabled_notice2, name)
-                } else { null },
-                navigate = { navController!!.navigate(VoiceInputMenu.navPath) },
-                icon = painterResource(R.drawable.mic_fill)
-            )
-        },
-
         userSettingNavigationItem(
             title = R.string.action_settings_title,
             style = NavigationItemStyle.HomeSecondary,
@@ -135,49 +129,200 @@ val HomeScreenLite = UserSettingsMenu(
             navigateTo = "themes",
             icon = R.drawable.themes
         ),
-
-        //if(!isPaid) {
-        userSettingNavigationItem(
-            title = R.string.payment_screen_short_title,
-            style = NavigationItemStyle.HomePrimary,
-            navigateTo = "payment",
-            icon = R.drawable.dollar_sign,
-        ).copy(visibilityCheck = {
-            useDataStoreValue(IS_ALREADY_PAID) == false
-        }, appearInSearchIfVisibilityCheckFailed = false),
-        //}
-
-        userSettingNavigationItem(
-            title = R.string.help_menu_title,
-            style = NavigationItemStyle.HomeSecondary,
-            navigateTo = "help",
-            icon = R.drawable.help_circle
-        ),
-
-        //if(isDeveloper || LocalInspectionMode.current) {
-        userSettingNavigationItem(
-            title = R.string.dev_settings_title,
-            style = NavigationItemStyle.HomeTertiary,
-            navigateTo = "developer",
-            icon = R.drawable.code
-        ).copy(visibilityCheck = {
-            useDataStoreValue(IS_DEVELOPER) == true || LocalInspectionMode.current
-        }),
-        //}
-
-        userSettingNavigationItem(
-            title = R.string.misc_settings_title,
-            style = NavigationItemStyle.MiscNoArrow,
-            navigateTo = "misc",
-        ),
-
-        userSettingNavigationItem(
-            title = R.string.credits_menu_title,
-            style = NavigationItemStyle.MiscNoArrow,
-            navigateTo = "credits",
-        ),
     )
 )
+
+@Composable
+private fun SettingsGroupSection(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    val scheme = LocalKeyboardScheme.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = Typography.Label,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp)
+        )
+        val shape = RoundedCornerShape(16.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(shape)
+                .background(scheme.keyboardContainer)
+                .border(1.dp, scheme.outlineVariant, shape)
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun HeroKeyboardPreviewCard(
+    onOpenThemes: () -> Unit,
+    onOpenTestBox: () -> Unit
+) {
+    val scheme = LocalKeyboardScheme.current
+    val haptic = LocalHapticFeedback.current
+    val cardShape = RoundedCornerShape(18.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(cardShape)
+            .background(scheme.keyboardContainer)
+            .border(1.dp, scheme.outlineVariant, cardShape)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenThemes()
+                },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = CenterVertically
+        ) {
+            Text(
+                text = "Neo-Tactile Ink",
+                style = Typography.Body.Medium,
+                color = scheme.onSurface
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(scheme.primaryTransparent)
+                    .border(1.dp, scheme.primary.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "Themes",
+                    style = Typography.Small.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.secondary
+                )
+            }
+        }
+
+        // Miniature tactile keycap preview reflecting active KeyboardColorScheme
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(scheme.keyboardSurface)
+                .border(1.dp, scheme.outlineVariant, RoundedCornerShape(12.dp))
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenThemes()
+                }
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(10) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(scheme.keyboardContainer)
+                            .border(0.75.dp, scheme.outlineVariant, RoundedCornerShape(5.dp))
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                repeat(9) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(scheme.keyboardContainer)
+                            .border(0.75.dp, scheme.outlineVariant, RoundedCornerShape(5.dp))
+                    )
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(scheme.keyboardContainerVariant)
+                )
+                repeat(7) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(scheme.keyboardContainer)
+                            .border(0.75.dp, scheme.outlineVariant, RoundedCornerShape(5.dp))
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(scheme.keyboardContainerVariant)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1.5f)
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(scheme.keyboardContainerVariant)
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(4.6f)
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(scheme.keyboardContainer)
+                        .border(0.75.dp, scheme.outlineVariant, RoundedCornerShape(5.dp))
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1.6f)
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(scheme.primary)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(scheme.keyboardSurface)
+                .border(1.dp, scheme.outlineVariant, RoundedCornerShape(12.dp))
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenTestBox()
+                }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.settings_try_typing_here),
+                style = Typography.Small,
+                color = scheme.onSurfaceVariant
+            )
+        }
+    }
+}
 
 @Preview(showBackground = true)
 @Composable
@@ -186,66 +331,181 @@ fun HomeScreen(navController: NavHostController = rememberNavController()) {
     val scrollState = rememberScrollState()
     val isDeveloper = useDataStoreValue(IS_DEVELOPER)
     val isPaid = useDataStoreValue(IS_ALREADY_PAID)
+    val scheme = LocalKeyboardScheme.current
+    val haptic = LocalHapticFeedback.current
 
-    Column {
+    val openTestEditor = {
+        val intent = Intent()
+        intent.setClass(context, TextEditPopupActivity::class.java)
+        intent.setFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        )
+        context.startActivity(intent)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(scheme.surface)
+    ) {
         Column(
             modifier = Modifier
                 .weight(1.0f)
                 .fillMaxWidth()
                 .verticalScroll(scrollState)
         ) {
-            Spacer(modifier = Modifier.height(24.dp))
-            Row(Modifier.padding(16.dp)) {
-                Text(stringResource(R.string.english_ime_settings), style = Typography.Heading.Medium, modifier = Modifier
-                    .align(CenterVertically)
-                    .weight(1.0f))
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = CenterVertically
+            ) {
+                Text(
+                    stringResource(R.string.english_ime_settings),
+                    style = Typography.Display.Large,
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1.0f)
+                )
 
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(8.dp))
 
-                IconButton(onClick = {
-                    navController.navigate("search")
-                }) {
-                    Icon(Icons.Default.Search, contentDescription = stringResource(
-                        R.string.settings_search_menu_title
-                    ))
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(scheme.keyboardContainer)
+                        .border(1.dp, scheme.outlineVariant, CircleShape)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            navController.navigate("search")
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = stringResource(R.string.settings_search_menu_title),
+                        tint = scheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 
             ConditionalMigrateUpdateNotice()
-            ConditionalUnpaidNoticeWithNav(navController)
 
-            HomeScreenLite.render(showTitle = false)
+            HeroKeyboardPreviewCard(
+                onOpenThemes = { navController.navigate("themes") },
+                onOpenTestBox = openTestEditor
+            )
 
+            SettingsGroupSection(title = "Script & typing") {
+                NavigationItem(
+                    title = stringResource(R.string.language_settings_title),
+                    style = NavigationItemStyle.HomePrimary,
+                    icon = painterResource(R.drawable.globe),
+                    navigate = { navController.navigate("languages") }
+                )
+                HorizontalDivider(thickness = 1.dp, color = scheme.outlineVariant)
+                NavigationItem(
+                    title = stringResource(R.string.settings_keyboard_typing_title),
+                    style = NavigationItemStyle.HomeSecondary,
+                    icon = painterResource(R.drawable.keyboard),
+                    navigate = { navController.navigate("keyboardAndTyping") }
+                )
+                HorizontalDivider(thickness = 1.dp, color = scheme.outlineVariant)
+                NavigationItem(
+                    title = stringResource(SwipeMenu.title),
+                    style = NavigationItemStyle.HomePrimary,
+                    icon = painterResource(R.drawable.swipe_icon),
+                    navigate = { navController.navigate(SwipeMenu.navPath) }
+                )
+            }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            SettingsGroupSection(title = "Look & Lexicon") {
+                NavigationItem(
+                    title = stringResource(R.string.theme_settings_title),
+                    style = NavigationItemStyle.HomeTertiary,
+                    icon = painterResource(R.drawable.themes),
+                    navigate = { navController.navigate("themes") }
+                )
+                HorizontalDivider(thickness = 1.dp, color = scheme.outlineVariant)
+                NavigationItem(
+                    title = stringResource(R.string.prediction_settings_title),
+                    style = NavigationItemStyle.HomeTertiary,
+                    icon = painterResource(R.drawable.text_prediction),
+                    navigate = { navController.navigate(PredictiveTextMenu.navPath) }
+                )
+                HorizontalDivider(thickness = 1.dp, color = scheme.outlineVariant)
+                NavigationItem(
+                    title = stringResource(R.string.action_settings_title),
+                    style = NavigationItemStyle.HomeSecondary,
+                    icon = painterResource(R.drawable.smile),
+                    navigate = { navController.navigate("actions") }
+                )
+                HorizontalDivider(thickness = 1.dp, color = scheme.outlineVariant)
+                NavigationItem(
+                    title = stringResource(VoiceInputMenu.title),
+                    style = NavigationItemStyle.HomePrimary,
+                    icon = painterResource(R.drawable.mic_fill),
+                    navigate = { navController.navigate(VoiceInputMenu.navPath) }
+                )
+            }
+
+            SettingsGroupSection(title = "System & help") {
+                NavigationItem(
+                    title = stringResource(R.string.settings_check_for_updates_manually),
+                    style = NavigationItemStyle.Misc,
+                    navigate = { context.openManualUpdateCheck() }
+                )
+                HorizontalDivider(thickness = 1.dp, color = scheme.outlineVariant)
+                NavigationItem(
+                    title = stringResource(HelpMenu.title),
+                    style = NavigationItemStyle.Misc,
+                    navigate = { navController.navigate(HelpMenu.navPath) }
+                )
+                HorizontalDivider(thickness = 1.dp, color = scheme.outlineVariant)
+                NavigationItem(
+                    title = stringResource(MiscMenu.title),
+                    style = NavigationItemStyle.Misc,
+                    navigate = { navController.navigate(MiscMenu.navPath) }
+                )
+                HorizontalDivider(thickness = 1.dp, color = scheme.outlineVariant)
+                NavigationItem(
+                    title = stringResource(R.string.credits_menu_title),
+                    style = NavigationItemStyle.Misc,
+                    navigate = { navController.navigate("credits") }
+                )
+                if (isDeveloper || LocalInspectionMode.current) {
+                    HorizontalDivider(thickness = 1.dp, color = scheme.outlineVariant)
+                    NavigationItem(
+                        title = stringResource(R.string.dev_settings_title),
+                        style = NavigationItemStyle.Misc,
+                        navigate = { navController.navigate("developer") }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
 
             if(isPaid || LocalInspectionMode.current) {
                 Text(
                     stringResource(R.string.payment_paid_version_indicator),
                     style = Typography.SmallMl,
+                    color = scheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
             Text(
                 "v${BuildConfig.VERSION_NAME}",
                 style = Typography.Small,
+                color = scheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(32.dp))
-        }
-        TextButton(onClick = {
-            val intent = Intent()
-            intent.setClass(context, TextEditPopupActivity::class.java)
-            intent.setFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            )
-            context.startActivity(intent)
-        }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.settings_try_typing_here), color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth())
+            Spacer(modifier = Modifier.height(28.dp))
         }
     }
 }
