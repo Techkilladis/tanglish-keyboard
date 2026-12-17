@@ -35,6 +35,7 @@ import org.futo.inputmethod.latin.common.Constants;
 import org.futo.inputmethod.latin.common.StringUtils;
 import org.futo.inputmethod.latin.permissions.PermissionsUtil;
 import org.futo.inputmethod.latin.personalization.LearnedWordPromoter;
+import org.futo.inputmethod.latin.personalization.PersonalizationBackup;
 import org.futo.inputmethod.latin.personalization.UserHistoryDictionary;
 import org.futo.inputmethod.latin.personalization.WordPairContextTracker;
 import org.futo.inputmethod.latin.tanglish.TamilFrequencyIndex;
@@ -1317,5 +1318,54 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
     @Override
     public String dump(final Context context) {
         return "";
+    }
+
+    @Nonnull
+    @Override
+    public String exportPersonalizationBackupJson() {
+        return PersonalizationBackup.INSTANCE.exportToJson(
+                mLearnedWordPromoter, mWordPairContextTracker);
+    }
+
+    @Override
+    public void exportPersonalizationBackupToFile(@Nonnull final File file) {
+        PersonalizationBackup.INSTANCE.exportToFile(
+                file, mLearnedWordPromoter, mWordPairContextTracker);
+    }
+
+    @Nonnull
+    @Override
+    public PersonalizationBackup.ImportResult importPersonalizationBackupJson(
+            @Nonnull final String json, final boolean replaceExisting) {
+        final PersonalizationBackup.ImportResult result =
+                PersonalizationBackup.INSTANCE.importFromJson(
+                        json, mLearnedWordPromoter, mWordPairContextTracker, replaceExisting);
+        persistRestoredWordsToUserHistory(result.getRestoredWords());
+        return result;
+    }
+
+    @Nonnull
+    @Override
+    public PersonalizationBackup.ImportResult importPersonalizationBackupFromFile(
+            @Nonnull final File file, final boolean replaceExisting) {
+        final PersonalizationBackup.ImportResult result =
+                PersonalizationBackup.INSTANCE.importFromFile(
+                        file, mLearnedWordPromoter, mWordPairContextTracker, replaceExisting);
+        persistRestoredWordsToUserHistory(result.getRestoredWords());
+        return result;
+    }
+
+    private void persistRestoredWordsToUserHistory(@Nonnull final List<String> restoredWords) {
+        if (restoredWords.isEmpty()) return;
+        final DictionaryGroup mostConfidentDictionary = findDictionaryGroupWithLocale(
+                mDictionaryGroups, getMostConfidentLocale());
+        if (mostConfidentDictionary == null) return;
+        final int timestampSeconds = (int) (System.currentTimeMillis() / 1000L);
+        for (final String word : restoredWords) {
+            putWordIntoValidSpellingWordCache("importPersonalizationBackup", word);
+            addWordToUserHistory(mostConfidentDictionary, NgramContext.EMPTY_PREV_WORDS_INFO,
+                    word, false /* wasAutoCapitalized */, timestampSeconds,
+                    false /* blockPotentiallyOffensive */);
+        }
     }
 }

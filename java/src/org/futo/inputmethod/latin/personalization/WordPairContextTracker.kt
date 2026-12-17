@@ -104,6 +104,54 @@ class WordPairContextTracker(
         locale = newLocale
     }
 
+    fun exportWordPairs(): List<WordPairBackupEntry> {
+        val result = mutableListOf<WordPairBackupEntry>()
+        for ((prev, nextMap) in pairs) {
+            for ((next, freq) in nextMap) {
+                if (freq > 0) {
+                    result.add(WordPairBackupEntry(previousWord = prev, nextWord = next, frequency = freq))
+                }
+            }
+        }
+        return result
+    }
+
+    fun importWordPairs(
+        entries: List<WordPairBackupEntry>,
+        replaceExisting: Boolean = false
+    ): Int {
+        if (replaceExisting) {
+            pairs.clear()
+        }
+        var imported = 0
+        for (entry in entries) {
+            val prev = entry.previousWord.trim()
+            val next = entry.nextWord.trim()
+            if (prev.isEmpty() || prev == "<S>" || next.isEmpty() || entry.frequency <= 0) continue
+
+            val prevKey = prev.lowercase(locale)
+            val nextKey = next.lowercase(locale)
+            val nextMap = pairs.getOrPut(prevKey) {
+                if (pairs.size >= maxPrevWords) {
+                    val oldestPrev = pairs.entries.iterator().next().key
+                    pairs.remove(oldestPrev)
+                }
+                LinkedHashMap()
+            }
+            if (!nextMap.containsKey(nextKey) && nextMap.size >= maxNextWordsPerPrev) {
+                val oldestNext = nextMap.entries.iterator().next().key
+                nextMap.remove(oldestNext)
+            }
+            nextMap[nextKey] = if (replaceExisting) {
+                entry.frequency
+            } else {
+                maxOf(nextMap[nextKey] ?: 0, entry.frequency)
+            }
+            imported++
+        }
+        return imported
+    }
+
     companion object {
         private const val TAP_BOOST_PER_OCCURRENCE = 150
         private const val SLIDE_BOOST_PER_OCCURRENCE = 250

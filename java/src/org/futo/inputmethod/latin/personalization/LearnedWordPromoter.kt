@@ -22,6 +22,7 @@ class LearnedWordPromoter @JvmOverloads constructor(
 
     private val stagingBuffer = LinkedHashMap<String, String>()
     private val learnedWords = LinkedHashMap<String, String>()
+    private val learnedWordFrequencies = LinkedHashMap<String, Int>()
 
     fun recordCommittedWord(
         word: String,
@@ -38,12 +39,16 @@ class LearnedWordPromoter @JvmOverloads constructor(
         if (isExplicitCandidateTap) {
             stagingBuffer.remove(key)
             learnedWords[key] = effectiveWord
+            learnedWordFrequencies[key] = (learnedWordFrequencies[key] ?: 0) + 1
             onPromoteWord(effectiveWord)
             onLearnedLexiconChanged()
             return PromotionResult.PROMOTED
         }
 
         if (learnedWords.containsKey(key) || isInBaseLexicon(effectiveWord)) {
+            if (learnedWords.containsKey(key)) {
+                learnedWordFrequencies[key] = (learnedWordFrequencies[key] ?: 1) + 1
+            }
             onPromoteWord(learnedWords[key] ?: effectiveWord)
             return PromotionResult.ALREADY_IN_LEXICON
         }
@@ -51,6 +56,7 @@ class LearnedWordPromoter @JvmOverloads constructor(
         if (stagingBuffer.containsKey(key)) {
             stagingBuffer.remove(key)
             learnedWords[key] = effectiveWord
+            learnedWordFrequencies[key] = 2
             onPromoteWord(effectiveWord)
             onLearnedLexiconChanged()
             return PromotionResult.PROMOTED
@@ -68,12 +74,54 @@ class LearnedWordPromoter @JvmOverloads constructor(
 
     fun isLearnedWord(word: String): Boolean = learnedWords.containsKey(word.lowercase(locale))
 
+    fun getFrequency(word: String): Int = learnedWordFrequencies[word.lowercase(locale)] ?: 0
+
     fun unlearn(word: String) {
         val key = word.lowercase(locale)
         stagingBuffer.remove(key)
+        learnedWordFrequencies.remove(key)
         if (learnedWords.remove(key) != null) {
             onLearnedLexiconChanged()
         }
+    }
+
+    fun exportLearnedWords(): List<LearnedWordBackupEntry> =
+        learnedWords.entries.map { (key, preferredWord) ->
+            LearnedWordBackupEntry(
+                word = preferredWord,
+                frequency = learnedWordFrequencies[key] ?: 1
+            )
+        }
+
+    fun importLearnedWords(
+        entries: List<LearnedWordBackupEntry>,
+        replaceExisting: Boolean = false
+    ): List<String> {
+        val hadWords = learnedWords.isNotEmpty()
+        if (replaceExisting) {
+            stagingBuffer.clear()
+            learnedWords.clear()
+            learnedWordFrequencies.clear()
+        }
+        val restored = mutableListOf<String>()
+        for (entry in entries) {
+            val trimmed = entry.word.trim()
+            if (trimmed.isEmpty() || entry.frequency <= 0) continue
+            val key = trimmed.lowercase(locale)
+            stagingBuffer.remove(key)
+            learnedWords[key] = trimmed
+            learnedWordFrequencies[key] = if (replaceExisting) {
+                entry.frequency
+            } else {
+                maxOf(learnedWordFrequencies[key] ?: 0, entry.frequency)
+            }
+            onPromoteWord(trimmed)
+            restored.add(trimmed)
+        }
+        if (restored.isNotEmpty() || (replaceExisting && hadWords)) {
+            onLearnedLexiconChanged()
+        }
+        return restored
     }
 
     fun getLearnedWords(): List<String> = learnedWords.values.toList()

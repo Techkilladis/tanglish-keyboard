@@ -22,6 +22,7 @@ import android.util.LruCache;
 import org.futo.inputmethod.annotations.UsedForTesting;
 import org.futo.inputmethod.keyboard.Keyboard;
 import org.futo.inputmethod.latin.common.ComposedData;
+import org.futo.inputmethod.latin.personalization.PersonalizationBackup;
 import org.futo.inputmethod.latin.settings.SettingsValues;
 import org.futo.inputmethod.latin.settings.SettingsValuesForSuggestion;
 import org.futo.inputmethod.latin.tanglish.TamilTransliterationEngine;
@@ -202,4 +203,14 @@ public interface DictionaryFacilitator {
     @Nonnull List<DictionaryStats> getDictionaryStats(final Context context);
 
     @Nonnull TamilTransliterationEngine getTamilTransliterationEngine();
+
+    @Nonnull String exportPersonalizationBackupJson();
+
+    void exportPersonalizationBackupToFile(@Nonnull final File file);
+
+    @Nonnull PersonalizationBackup.ImportResult importPersonalizationBackupJson(
+            @Nonnull final String json, final boolean replaceExisting);
+
+    @Nonnull PersonalizationBackup.ImportResult importPersonalizationBackupFromFile(
+            @Nonnull final File file, final boolean replaceExisting);
 }
