@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -32,12 +33,10 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -51,7 +50,6 @@ import org.futo.inputmethod.updates.InstallReceiver
 import org.futo.inputmethod.updates.LAST_UPDATE_CHECK_RESULT
 import org.futo.inputmethod.updates.UpdateResult
 import org.futo.inputmethod.updates.openURI
-import java.io.ByteArrayOutputStream
 
 @Composable
 fun KeepScreenOn() {
@@ -80,102 +78,73 @@ object UpdateStatus {
     val hasFailed = mutableStateOf(false)
 }
 
-private suspend fun installApk(
-    scope: CoroutineScope,
-    context: Context,
-    apkBytes: ByteArray,
-    updateStatusText: (String) -> Unit,
-    onInstallError: () -> Unit
-) {
-    var session: PackageInstaller.Session? = null
-
-    try {
-        InstallReceiver.onReceiveResult.onEach { message ->
-            if (message == "Success!") {
-                updateStatusText("Update installed")
-            } else {
-                onInstallError()
-                updateStatusText("Install failed: $message")
-            }
-        }.launchIn(scope)
-
-        val packageInstaller: PackageInstaller = context.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-        val sessionId = packageInstaller.createSession(params)
-        session = packageInstaller.openSession(sessionId)
-
-        val dataLength = apkBytes.size.toLong()
-        session.openWrite("package", 0, dataLength).use { sessionStream ->
-            sessionStream.write(apkBytes)
-            session.fsync(sessionStream)
-        }
-
-        val intent = Intent(context, InstallReceiver::class.java)
-        val pendingIntent = getBroadcast(context, 0, intent, FLAG_MUTABLE or FLAG_UPDATE_CURRENT)
-        val statusReceiver = pendingIntent.intentSender
-
-        session.commit(statusReceiver)
-        session.close()
-
-        withContext(Dispatchers.Main) {
-            updateStatusText("Installing update")
-        }
-    } catch (e: Throwable) {
-        Log.w("UpdateScreen", "Exception thrown while installing latest version of app.", e)
-        session?.abandon()
-        withContext(Dispatchers.Main) {
-            onInstallError()
-            updateStatusText("Failed to install update: ${e.message ?: e::class.java.simpleName}")
-        }
-    }
-}
-
-@DelicateCoroutinesApi
 private suspend fun downloadAndInstall(
     scope: CoroutineScope,
     context: Context,
     updateResult: UpdateResult,
     updateStatusText: (String) -> Unit
-) = GlobalScope.launch(Dispatchers.IO) {
-    withContext(Dispatchers.Main) {
-        UpdateStatus.isDownloading.value = true
-        UpdateStatus.hasFailed.value = false
-        updateStatusText("Downloading... 0%")
-    }
+) {
+    UpdateStatus.isDownloading.value = true
+    UpdateStatus.hasFailed.value = false
+    updateStatusText("Downloading... 0%")
 
+    var session: PackageInstaller.Session? = null
     try {
-        val output = ByteArrayOutputStream()
-        when (val outcome = ApkDownloader.download(
-            apkUrl = updateResult.apkUrl,
-            output = output,
-            onProgress = { progress ->
-                updateStatusText("Downloading... $progress%")
-            }
-        )) {
-            is ApkDownloadOutcome.Success -> {
-                installApk(
-                    scope = scope,
-                    context = context,
-                    apkBytes = output.toByteArray(),
-                    updateStatusText = updateStatusText,
-                    onInstallError = { UpdateStatus.hasFailed.value = true }
+        withContext(Dispatchers.IO) {
+            val packageInstaller = context.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            val sessionId = packageInstaller.createSession(params)
+            session = packageInstaller.openSession(sessionId)
+
+            val outcome = session!!.openWrite("package", 0, -1L).use { sessionStream ->
+                val result = ApkDownloader.download(
+                    apkUrl = updateResult.apkUrl,
+                    output = sessionStream,
+                    onProgress = { progress ->
+                        scope.launch(Dispatchers.Main) {
+                            updateStatusText("Downloading... $progress%")
+                        }
+                    }
                 )
+                if (result is ApkDownloadOutcome.Success) {
+                    session!!.fsync(sessionStream)
+                }
+                result
             }
-            is ApkDownloadOutcome.Failure -> {
-                withContext(Dispatchers.Main) {
-                    UpdateStatus.hasFailed.value = true
-                    updateStatusText("Failed to download update: ${outcome.message}")
+
+            when (outcome) {
+                is ApkDownloadOutcome.Success -> {
+                    val intent = Intent(context, InstallReceiver::class.java)
+                    val pendingIntent = getBroadcast(context, 0, intent, FLAG_MUTABLE or FLAG_UPDATE_CURRENT)
+                    session!!.commit(pendingIntent.intentSender)
+                    session!!.close()
+                    session = null
+                    withContext(Dispatchers.Main) {
+                        updateStatusText("Installing update")
+                    }
+                }
+                is ApkDownloadOutcome.Failure -> {
+                    session!!.abandon()
+                    session = null
+                    withContext(Dispatchers.Main) {
+                        UpdateStatus.hasFailed.value = true
+                        updateStatusText("Failed to download update: ${outcome.message}")
+                    }
                 }
             }
         }
+    } catch (e: CancellationException) {
+        session?.abandon()
+        throw e
     } catch (e: Throwable) {
         Log.w("UpdateScreen", "Exception thrown while downloading and installing latest version of app.", e)
+        session?.abandon()
         withContext(Dispatchers.Main) {
             UpdateStatus.hasFailed.value = true
             updateStatusText("Failed to download update: ${e.message ?: e::class.java.simpleName}")
         }
     } finally {
-        withContext(Dispatchers.Main) {
+        withContext(NonCancellable + Dispatchers.Main) {
             UpdateStatus.isDownloading.value = false
         }
     }
@@ -198,6 +167,17 @@ fun UpdateDialog(navController: NavHostController) {
     val isDownloading = UpdateStatus.isDownloading
     val statusText = UpdateStatus.downloadText
     val hasFailed = UpdateStatus.hasFailed
+
+    LaunchedEffect(Unit) {
+        InstallReceiver.onReceiveResult.collect { message ->
+            if (message == "Success!") {
+                statusText.value = "Update installed"
+            } else {
+                hasFailed.value = true
+                statusText.value = "Install failed: $message"
+            }
+        }
+    }
 
     if(lastUpdateResult == null || !lastUpdateResult.isNewer()) {
         InfoDialog(title = "Up-to-date", body = "As of the last update check, the app is up to date.")
@@ -244,9 +224,11 @@ fun UpdateDialog(navController: NavHostController) {
                     }
                 } else {
                     TextButton(onClick = {
-                        GlobalScope.launch { downloadAndInstall(scope.lifecycleScope, context, lastUpdateResult) {
-                            statusText.value = it
-                        } }
+                        scope.lifecycleScope.launch {
+                            downloadAndInstall(scope.lifecycleScope, context, lastUpdateResult) {
+                                statusText.value = it
+                            }
+                        }
                     }, enabled = !isDownloading.value) {
                         Text(stringResource(R.string.autoupdater_perform_update))
                     }
