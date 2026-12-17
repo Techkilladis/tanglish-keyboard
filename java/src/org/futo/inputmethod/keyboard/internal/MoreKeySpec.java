@@ -50,13 +50,19 @@ public final class MoreKeySpec {
     public final String mLabel;
     @Nullable
     public final String mOutputText;
-    public final int mIconId;
+    public final String mIconId;
+
+    public final boolean mNeedsToUpperCase;
+    public final boolean mDeduplicatable;
+    public final Locale mLocale;
 
     public MoreKeySpec(@Nonnull final String moreKeySpec, boolean needsToUpperCase,
-            @Nonnull final Locale locale) {
+            @Nonnull final Locale locale, boolean deduplicatable) {
         if (moreKeySpec.isEmpty()) {
             throw new KeySpecParser.KeySpecParserError("Empty more key spec");
         }
+        mLocale = locale;
+        mNeedsToUpperCase = needsToUpperCase;
         final String label = KeySpecParser.getLabel(moreKeySpec);
         mLabel = needsToUpperCase ? StringUtils.toTitleCaseOfKeyLabel(label, locale) : label;
         final int codeInSpec = KeySpecParser.getCode(moreKeySpec);
@@ -74,21 +80,25 @@ public final class MoreKeySpec {
                     ? StringUtils.toTitleCaseOfKeyLabel(outputText, locale) : outputText;
         }
         mIconId = KeySpecParser.getIconId(moreKeySpec);
+        mDeduplicatable = deduplicatable;
+    }
+
+    public MoreKeySpec(@Nonnull final String moreKeySpec, boolean needsToUpperCase,
+                       @Nonnull final Locale locale) {
+        this(moreKeySpec, needsToUpperCase, locale, true);
     }
 
     @Nonnull
     public Key buildKey(final int x, final int y, final int labelFlags,
             @Nonnull final KeyboardParams params) {
-        return new Key(mLabel, mIconId, mCode, mOutputText, null /* hintLabel */, labelFlags,
-                Key.BACKGROUND_TYPE_NORMAL, x, y, params.mDefaultKeyWidth, params.mDefaultRowHeight,
-                params.mHorizontalGap, params.mVerticalGap);
+        return Key.buildKeyForMoreKeySpec(this, x, y, labelFlags, params);
     }
 
     @Override
     public int hashCode() {
         int hashCode = 1;
         hashCode = 31 + mCode;
-        hashCode = hashCode * 31 + mIconId;
+        hashCode = hashCode * 31 + (mIconId == null ? 0 : mIconId.hashCode());
         final String label = mLabel;
         hashCode = hashCode * 31 + (label == null ? 0 : label.hashCode());
         final String outputText = mOutputText;
@@ -106,7 +116,8 @@ public final class MoreKeySpec {
             return mCode == other.mCode
                     && mIconId == other.mIconId
                     && TextUtils.equals(mLabel, other.mLabel)
-                    && TextUtils.equals(mOutputText, other.mOutputText);
+                    && TextUtils.equals(mOutputText, other.mOutputText)
+                    && mDeduplicatable == other.mDeduplicatable;
         }
         return false;
     }
@@ -114,7 +125,7 @@ public final class MoreKeySpec {
     @Override
     public String toString() {
         final String label = (mIconId == KeyboardIconsSet.ICON_UNDEFINED ? mLabel
-                : KeyboardIconsSet.PREFIX_ICON + KeyboardIconsSet.getIconName(mIconId));
+                : KeyboardIconsSet.PREFIX_ICON + (mIconId));
         final String output = (mCode == Constants.CODE_OUTPUT_TEXT ? mOutputText
                 : Constants.printableCode(mCode));
         if (StringUtils.codePointCount(label) == 1 && label.codePointAt(0) == mCode) {
@@ -155,7 +166,7 @@ public final class MoreKeySpec {
         }
         final ArrayList<MoreKeySpec> filteredMoreKeys = new ArrayList<>();
         for (final MoreKeySpec moreKey : moreKeys) {
-            if (!lettersOnBaseLayout.contains(moreKey)) {
+            if (!lettersOnBaseLayout.contains(moreKey) || !moreKey.mDeduplicatable) {
                 filteredMoreKeys.add(moreKey);
             }
         }
@@ -168,6 +179,32 @@ public final class MoreKeySpec {
         }
         return filteredMoreKeys.toArray(new MoreKeySpec[size]);
     }
+
+
+    @Nullable
+    public static MoreKeySpec[] removeDuplicateMoreKeys(int baseCode, @Nullable final MoreKeySpec[] moreKeys) {
+        if (moreKeys == null) {
+            return null;
+        }
+
+        final ArrayList<MoreKeySpec> filteredMoreKeys = new ArrayList<>();
+        for (final MoreKeySpec moreKey : moreKeys) {
+            if (!filteredMoreKeys.contains(moreKey) &&
+                    ((moreKey.mCode != baseCode) || (moreKey.mCode == Constants.CODE_OUTPUT_TEXT))
+                    || !moreKey.mDeduplicatable
+            ) {
+                filteredMoreKeys.add(moreKey);
+            }
+        }
+
+        final int size = filteredMoreKeys.size();
+        if (size == moreKeys.length) {
+            return moreKeys;
+        }
+
+        return filteredMoreKeys.toArray(new MoreKeySpec[size]);
+    }
+
 
     // Constants for parsing.
     private static final char COMMA = Constants.CODE_COMMA;

@@ -17,15 +17,19 @@
 package org.futo.inputmethod.keyboard;
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Paint;
 
 import org.futo.inputmethod.annotations.UsedForTesting;
-import org.futo.inputmethod.keyboard.internal.KeyboardBuilder;
 import org.futo.inputmethod.keyboard.internal.KeyboardParams;
 import org.futo.inputmethod.keyboard.internal.MoreKeySpec;
 import org.futo.inputmethod.latin.R;
 import org.futo.inputmethod.latin.common.StringUtils;
+import org.futo.inputmethod.latin.uix.DynamicThemeProvider;
+import org.futo.inputmethod.latin.uix.actions.BugViewerKt;
 import org.futo.inputmethod.latin.utils.TypefaceUtils;
+
+import java.util.List;
 
 import javax.annotation.Nonnull;
 
@@ -55,6 +59,7 @@ public final class MoreKeysKeyboard extends Keyboard {
 
         public MoreKeysKeyboardParams() {
             super();
+            mIsMainKeyboard = false;
         }
 
         /**
@@ -80,8 +85,8 @@ public final class MoreKeysKeyboard extends Keyboard {
                 final int dividerWidth) {
             mIsMoreKeysFixedOrder = isMoreKeysFixedOrder;
             if (parentKeyboardWidth / keyWidth < Math.min(numKeys, numColumn)) {
-                throw new IllegalArgumentException("Keyboard is too small to hold more keys: "
-                        + parentKeyboardWidth + " " + keyWidth + " " + numKeys + " " + numColumn);
+                BugViewerKt.throwIfDebug(new IllegalArgumentException("Keyboard is too small to hold more keys: "
+                        + parentKeyboardWidth + " " + keyWidth + " " + numKeys + " " + numColumn));
             }
             mDefaultKeyWidth = keyWidth;
             mDefaultRowHeight = rowHeight;
@@ -244,10 +249,10 @@ public final class MoreKeysKeyboard extends Keyboard {
         }
 
         public void markAsEdgeKey(final Key key, final int row) {
-            if (row == 0)
-                key.markAsTopEdge(this);
-            if (isTopRow(row))
-                key.markAsBottomEdge(this);
+            //if (row == 0)
+            //    key.markAsTopEdge(this);
+            //if (isTopRow(row))
+            //    key.markAsBottomEdge(this);
         }
 
         private boolean isTopRow(final int rowCount) {
@@ -255,11 +260,13 @@ public final class MoreKeysKeyboard extends Keyboard {
         }
     }
 
-    public static class Builder extends KeyboardBuilder<MoreKeysKeyboardParams> {
+    public static class Builder {
         private final Key mParentKey;
 
         private static final float LABEL_PADDING_RATIO = 0.2f;
         private static final float DIVIDER_RATIO = 0.2f;
+
+        private MoreKeysKeyboardParams mParams = new MoreKeysKeyboardParams();
 
         /**
          * The builder of MoreKeysKeyboard.
@@ -275,8 +282,18 @@ public final class MoreKeysKeyboard extends Keyboard {
         public Builder(final Context context, final Key key, final Keyboard keyboard,
                 final boolean isSingleMoreKeyWithPreview, final int keyPreviewVisibleWidth,
                 final int keyPreviewVisibleHeight, final Paint paintToMeasure) {
-            super(context, new MoreKeysKeyboardParams());
-            load(keyboard.mMoreKeysTemplate, keyboard.mId);
+            final Resources res = context.getResources();
+            mParams.GRID_WIDTH = res.getInteger(R.integer.config_keyboard_grid_width);
+            mParams.GRID_HEIGHT = res.getInteger(R.integer.config_keyboard_grid_height);
+
+            DynamicThemeProvider provider = DynamicThemeProvider.obtainFromContext(context);
+
+            mParams.mId = keyboard.mId;
+            mParams.mIconsSet.loadIcons(null, provider);
+            mParams.mThemeId = 3;
+            mParams.mTextsSet.setLocale(keyboard.mId.mLocale, context);
+
+            mParams.mProximityCharsCorrectionEnabled = false;
 
             // TODO: More keys keyboard's vertical gap is currently calculated heuristically.
             // Should revise the algorithm.
@@ -298,19 +315,16 @@ public final class MoreKeysKeyboard extends Keyboard {
             } else {
                 final float padding = context.getResources().getDimension(
                         R.dimen.config_more_keys_keyboard_key_horizontal_padding)
-                        + (key.hasLabelsInMoreKeys()
+                        + (key.getHasLabelsInMoreKeys()
                                 ? mParams.mDefaultKeyWidth * LABEL_PADDING_RATIO : 0.0f);
-                keyWidth = getMaxKeyWidth(key, mParams.mDefaultKeyWidth, padding, paintToMeasure);
-                rowHeight = keyboard.mMostCommonKeyHeight;
+
+                int dimension = (int)(context.getResources().getDisplayMetrics().density * 44.5f);
+                keyWidth = getMaxKeyWidth(key, Math.min(dimension, key.getTotalWidth()), padding, paintToMeasure);
+                rowHeight = Math.max(key.getHeight(), dimension);
             }
-            final int dividerWidth;
-            if (key.needsDividersInMoreKeys()) {
-                dividerWidth = (int)(keyWidth * DIVIDER_RATIO);
-            } else {
-                dividerWidth = 0;
-            }
-            final MoreKeySpec[] moreKeys = key.getMoreKeys();
-            mParams.setParameters(moreKeys.length, key.getMoreKeysColumnNumber(), keyWidth,
+            final int dividerWidth = 0; // TODO: Remove divider
+            final List<MoreKeySpec> moreKeys = key.getMoreKeys();
+            mParams.setParameters(moreKeys.size(), key.getMoreKeysColumnNumber(), keyWidth,
                     rowHeight, key.getX() + key.getWidth() / 2, keyboard.mId.mWidth,
                     key.isMoreKeysFixedColumn(), key.isMoreKeysFixedOrder(), dividerWidth);
         }
@@ -329,41 +343,22 @@ public final class MoreKeysKeyboard extends Keyboard {
             return maxWidth;
         }
 
-        @Override
         @Nonnull
         public MoreKeysKeyboard build() {
             final MoreKeysKeyboardParams params = mParams;
             final int moreKeyFlags = mParentKey.getMoreKeyLabelFlags();
-            final MoreKeySpec[] moreKeys = mParentKey.getMoreKeys();
-            for (int n = 0; n < moreKeys.length; n++) {
-                final MoreKeySpec moreKeySpec = moreKeys[n];
+            final List<MoreKeySpec> moreKeys = mParentKey.getMoreKeys();
+            for (int n = 0; n < moreKeys.size(); n++) {
+                final MoreKeySpec moreKeySpec = moreKeys.get(n);
                 final int row = n / params.mNumColumns;
                 final int x = params.getX(n, row);
                 final int y = params.getY(row);
                 final Key key = moreKeySpec.buildKey(x, y, moreKeyFlags, params);
                 params.markAsEdgeKey(key, row);
                 params.onAddKey(key);
-
-                final int pos = params.getColumnPos(n);
-                // The "pos" value represents the offset from the default position. Negative means
-                // left of the default position.
-                if (params.mDividerWidth > 0 && pos != 0) {
-                    final int dividerX = (pos > 0) ? x - params.mDividerWidth
-                            : x + params.mDefaultKeyWidth;
-                    final Key divider = new MoreKeyDivider(
-                            params, dividerX, y, params.mDividerWidth, params.mDefaultRowHeight);
-                    params.onAddKey(divider);
-                }
             }
             return new MoreKeysKeyboard(params);
         }
     }
 
-    // Used as a divider maker. A divider is drawn by {@link MoreKeysKeyboardView}.
-    public static class MoreKeyDivider extends Key.Spacer {
-        public MoreKeyDivider(final KeyboardParams params, final int x, final int y,
-                final int width, final int height) {
-            super(params, x, y, width, height);
-        }
-    }
 }

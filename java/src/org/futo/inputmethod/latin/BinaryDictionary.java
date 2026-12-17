@@ -53,6 +53,10 @@ import javax.annotation.Nonnull;
 public final class BinaryDictionary extends Dictionary {
     private static final String TAG = BinaryDictionary.class.getSimpleName();
 
+    // To prevent free-during-use by external libraries referencing the dictionary handle
+    // (swipe integration)
+    public static Object sTrieUsageLock = new Object();
+
     // The cutoff returned by native for auto-commit confidence.
     // Must be equal to CONFIDENCE_TO_AUTO_COMMIT in native/jni/src/defines.h
     private static final int CONFIDENCE_TO_AUTO_COMMIT = 1000000;
@@ -190,6 +194,8 @@ public final class BinaryDictionary extends Dictionary {
             ArrayList<int[]> outShortcutTargets, ArrayList<Integer> outShortcutProbabilities);
     private static native int getNextWordNative(long dict, int token, int[] outCodePoints,
             boolean[] outIsBeginningOfSentence);
+    private static native void getNextValidCodePointsNative(long dict, long traverseSession,
+            int[] inputCodePoints, int inputSize, int[] outValidCodePoints);
     private static native void getSuggestionsNative(long dict, long proximityInfo,
             long traverseSession, int[] xCoordinates, int[] yCoordinates, int[] times,
             int[] pointerIds, int[] inputCodePoints, int inputSize, int[] suggestOptions,
@@ -216,6 +222,7 @@ public final class BinaryDictionary extends Dictionary {
     private static native boolean isCorruptedNative(long dict);
     private static native boolean migrateNative(long dict, String dictFilePath,
             long newFormatVersion);
+    private static native long getITrieHandleNative(long dict, String letters, boolean allowBadWords);
 
     // TODO: Move native dict into session
     private void loadDictionary(final String path, final long startOffset,
@@ -265,6 +272,30 @@ public final class BinaryDictionary extends Dictionary {
     }
 
     @Override
+    public ArrayList<Integer> getNextValidCodePoints(final ComposedData composedData) {
+        final DicTraverseSession session = getTraverseSession(-1);
+
+        int inputSize =
+                composedData.copyCodePointsExceptTrailingSingleQuotesAndReturnCodePointCount(
+                        session.mInputCodePoints);
+
+        int[] outCodePoints = new int[256];
+        getNextValidCodePointsNative(
+                mNativeDict, session.getSession(),
+                session.mInputCodePoints, inputSize,
+                outCodePoints
+        );
+
+        ArrayList<Integer> output = new ArrayList<>();
+        for(int i=0; i<256; i++) {
+            if(outCodePoints[i] == 0) break;
+            output.add(outCodePoints[i]);
+        }
+
+        return output;
+    }
+
+    @Override
     public ArrayList<SuggestedWordInfo> getSuggestions(final ComposedData composedData,
             final NgramContext ngramContext, final long proximityInfoHandle,
             final SettingsValuesForSuggestion settingsValuesForSuggestion,
@@ -284,7 +315,7 @@ public final class BinaryDictionary extends Dictionary {
             inputSize =
                     composedData.copyCodePointsExceptTrailingSingleQuotesAndReturnCodePointCount(
                         session.mInputCodePoints);
-            if (inputSize < 0) {
+            if (inputSize < 0 || inputSize >= 48) {
                 return null;
             }
         } else {
@@ -330,7 +361,8 @@ public final class BinaryDictionary extends Dictionary {
                 suggestions.add(new SuggestedWordInfo(
                         new String(session.mOutputCodePoints, start, len),
                         "" /* prevWordsContext */,
-                        (int)(session.mOutputScores[j] * weightForLocale),
+                        // TODO: 200.0f is an arbitrary number
+                        (int)(session.mOutputScores[j] - (200.0f * (1.0f - weightForLocale))),
                         session.mOutputTypes[j],
                         this /* sourceDict */,
                         session.mSpaceIndices[j] /* indexOfTouchPointOfSecondWord */,
@@ -442,15 +474,18 @@ public final class BinaryDictionary extends Dictionary {
     }
 
     // Add a unigram entry to binary dictionary with unigram attributes in native code.
-    public boolean addUnigramEntry(
-            final String word, final int probability, final boolean isBeginningOfSentence,
-            final boolean isNotAWord, final boolean isPossiblyOffensive, final int timestamp) {
+    public boolean addUnigramEntry(final String word, final int probability,
+            final String shortcutTarget, final int shortcutProbability,
+            final boolean isBeginningOfSentence, final boolean isNotAWord,
+           final boolean isPossiblyOffensive, final int timestamp) {
         if (word == null || (word.isEmpty() && !isBeginningOfSentence)) {
             return false;
         }
         final int[] codePoints = StringUtils.toCodePointArray(word);
+        final int[] shortcutTargetCodePoints = (shortcutTarget != null) ?
+                StringUtils.toCodePointArray(shortcutTarget) : null;
         if (!addUnigramEntryNative(mNativeDict, codePoints, probability,
-                null /* shortcutTargetCodePoints */, 0 /* shortcutProbability */,
+                shortcutTargetCodePoints, shortcutProbability,
                 isBeginningOfSentence, isNotAWord, isPossiblyOffensive, timestamp)) {
             return false;
         }
@@ -622,6 +657,14 @@ public final class BinaryDictionary extends Dictionary {
         }
     }
 
+    public long getITrie(final String letters, boolean allowBadWords) {
+        if (!isValidDictionary()) {
+            return 0;
+        }
+
+        return getITrieHandleNative(mNativeDict, letters, allowBadWords);
+    }
+
     @UsedForTesting
     public String getPropertyForGettingStats(final String query) {
         if (!isValidDictionary()) {
@@ -651,9 +694,12 @@ public final class BinaryDictionary extends Dictionary {
     }
 
     private synchronized void closeInternalLocked() {
-        if (mNativeDict != 0) {
-            closeNative(mNativeDict);
-            mNativeDict = 0;
+        synchronized (sTrieUsageLock) {
+            if (mNativeDict != 0) {
+                DictionaryFacilitatorImpl.onAnyBinaryDictionaryClosed();
+                closeNative(mNativeDict);
+                mNativeDict = 0;
+            }
         }
     }
 

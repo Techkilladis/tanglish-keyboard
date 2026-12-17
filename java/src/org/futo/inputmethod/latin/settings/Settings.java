@@ -22,7 +22,6 @@ import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.os.Build;
-import android.preference.PreferenceManager;
 import android.util.Log;
 
 import org.futo.inputmethod.compat.BuildCompatUtils;
@@ -30,12 +29,13 @@ import org.futo.inputmethod.latin.AudioAndHapticFeedbackManager;
 import org.futo.inputmethod.latin.InputAttributes;
 import org.futo.inputmethod.latin.R;
 import org.futo.inputmethod.latin.common.StringUtils;
+import org.futo.inputmethod.latin.uix.PreferenceUtils;
 import org.futo.inputmethod.latin.utils.AdditionalSubtypeUtils;
 import org.futo.inputmethod.latin.utils.ResourceUtils;
 import org.futo.inputmethod.latin.utils.RunInLocale;
-import org.futo.inputmethod.latin.utils.StatsUtils;
 
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
@@ -67,25 +67,29 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_SHOW_SUGGESTIONS = "show_suggestions";
     public static final String PREF_KEY_USE_CONTACTS_DICT = "pref_key_use_contacts_dict";
     public static final String PREF_KEY_USE_PERSONALIZED_DICTS = "pref_key_use_personalized_dicts";
+    public static final String PREF_KEY_USE_TRANSFORMER_LM = "pref_key_use_transformer_lm";
     public static final String PREF_KEY_USE_DOUBLE_SPACE_PERIOD =
             "pref_key_use_double_space_period";
-    public static final String PREF_BLOCK_POTENTIALLY_OFFENSIVE =
+    public static final String PREF_BLOCK_POTENTIALLY_OFFENSIVE_LEGACY =
             "pref_key_block_potentially_offensive";
+    public static final String PREF_BLOCK_POTENTIALLY_OFFENSIVE_2 =
+            "pref_key_block_potentially_offensive_2";
+    public static final String PREF_BLOCK_SLURS =
+            "pref_block_slurs";
     public static final boolean ENABLE_SHOW_LANGUAGE_SWITCH_KEY_SETTINGS =
             BuildCompatUtils.EFFECTIVE_SDK_INT <= Build.VERSION_CODES.KITKAT;
     public static final boolean SHOULD_SHOW_LXX_SUGGESTION_UI =
             BuildCompatUtils.EFFECTIVE_SDK_INT >= Build.VERSION_CODES.LOLLIPOP;
-    public static final String PREF_SHOW_LANGUAGE_SWITCH_KEY =
-            "pref_show_language_switch_key";
+
     public static final String PREF_INCLUDE_OTHER_IMES_IN_LANGUAGE_SWITCH_LIST =
             "pref_include_other_imes_in_language_switch_list";
     public static final String PREF_CUSTOM_INPUT_STYLES = "custom_input_styles";
-    public static final String PREF_ENABLE_SPLIT_KEYBOARD = "pref_split_keyboard";
     // TODO: consolidate key preview dismiss delay with the key preview animation parameters.
     public static final String PREF_KEY_PREVIEW_POPUP_DISMISS_DELAY =
             "pref_key_preview_popup_dismiss_delay";
     public static final String PREF_BIGRAM_PREDICTIONS = "next_word_prediction";
     public static final String PREF_GESTURE_INPUT = "gesture_input";
+    public static final String PREF_GESTURE_INPUT_SENSITIVITY = "gesture_input_sensitivity";
     public static final String PREF_VIBRATION_DURATION_SETTINGS =
             "pref_vibration_duration_settings";
     public static final String PREF_KEYPRESS_SOUND_VOLUME = "pref_keypress_sound_volume";
@@ -100,10 +104,15 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_KEY_IS_INTERNAL = "pref_key_is_internal";
 
     public static final String PREF_ENABLE_METRICS_LOGGING = "pref_enable_metrics_logging";
-    // This preference key is deprecated. Use {@link #PREF_SHOW_LANGUAGE_SWITCH_KEY} instead.
-    // This is being used only for the backward compatibility.
-    private static final String PREF_SUPPRESS_LANGUAGE_SWITCH_KEY =
-            "pref_suppress_language_switch_key";
+
+    public static final String PREF_SHOW_ACTION_KEY =
+            "pref_show_emoji_key";
+    public static final String PREF_ACTION_KEY_ID = "pref_action_key_strid";
+
+    public static final String PREF_ENABLE_NUMBER_ROW = "pref_enable_number_row";
+    public static final String PREF_ENABLE_ARROW_ROW = "pref_enable_arrow_row";
+    public static final String PREF_ENABLE_ALT_PERIOD_KEY = "pref_enable_alt_period_key";
+    public static final String PREF_USE_DICT_KEY_BOOSTING = "pref_use_dict_key_boosting";
 
     private static final String PREF_LAST_USED_PERSONALIZATION_TOKEN =
             "pref_last_used_personalization_token";
@@ -111,6 +120,42 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
             "pref_last_used_personalization_dict_wiped_time";
     private static final String PREF_CORPUS_HANDLES_FOR_PERSONALIZATION =
             "pref_corpus_handles_for_personalization";
+
+    public static final String PREF_BACKSPACE_DELETE_INSERTED_TEXT =
+            "pref_backspace_delete_inserted_text";
+    public static final String PREF_BACKSPACE_UNDO_AUTOCORRECT =
+            "pref_backspace_undo_autocorrect";
+
+    public static final String PREF_SPACEBAR_MODE_LEGACY = "pref_spacebar_mode";
+    public static final int SPACEBAR_MODE_SWIPE_CURSOR_LEGACY = 0; // Long-Press switches language, swipe moves cursor
+    public static final int SPACEBAR_MODE_SWIPE_LANGUAGE_LEGACY = 1; // Swipe switches language, long-press+drag moves cursor
+    public static final int SPACEBAR_MODE_SWIPE_CURSOR_ONLY_LEGACY = 2; // Swipe and long-press+drag moves cursor
+
+    public static final String PREF_SPACEBAR_HOLD_MODE = "pref_spacebar_hold_mode";
+    public static final String PREF_SPACEBAR_SWIPE_MODE = "pref_spacebar_swipe_mode";
+    public static final int SPACEBAR_MODE_OFF = 0;
+    public static final int SPACEBAR_MODE_CURSOR = 1;
+    public static final int SPACEBAR_MODE_LANGUAGE = 2;
+
+    public static final String PREF_BACKSPACE_MODE_HOLD = "pref_backspace_mode_hold";
+    public static final String PREF_BACKSPACE_MODE = "pref_backspace_mode";
+    public static final int BACKSPACE_MODE_CHARACTERS = 0; // Long-press backspace and swipe backspace removes just characters
+    public static final int BACKSPACE_MODE_WORDS = 1; // Long-press backspace and swipe backspace removes entire words
+    public static final int BACKSPACE_MODE_OFF = 2;
+
+    public static final String PREF_ALT_SPACES_MODE = "pref_alt_spaces";
+    public static final int SPACES_MODE_NONE = -1; // No phantom spaces, no antiphantom
+    public static final int SPACES_MODE_LEGACY = 0; // Only use phantom spaces
+    public static final int SPACES_MODE_SUGGESTIONS = 1; // Use antiphantom for suggestion, none for punctuation
+    public static final int SPACES_MODE_ALL = 2; // Use antiphantom for all
+
+    public static final String PREF_NUMBER_ROW_MODE = "pref_number_row_mode";
+    public static final int NUMBER_ROW_MODE_DEFAULT = 0;
+    public static final int NUMBER_ROW_MODE_CLASSIC = 1;
+
+    public static final String PREF_USE_WESTERN_NUMERALS = "pref_use_western_numerals";
+
+    public static final int DEFAULT_ALT_SPACES_MODE = SPACES_MODE_ALL;
 
     // Emoji
     public static final String PREF_EMOJI_RECENT_KEYS = "emoji_recent_keys";
@@ -128,6 +173,11 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
 
     private static final Settings sInstance = new Settings();
 
+    public interface SettingsChangedListener {
+        void onChanged(SettingsValues old, SettingsValues settings);
+    }
+    public HashSet<SettingsChangedListener> settingsChangedListeners = new HashSet<>();
+
     public static Settings getInstance() {
         return sInstance;
     }
@@ -143,7 +193,12 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     private void onCreate(final Context context) {
         mContext = context;
         mRes = context.getResources();
-        mPrefs = PreferenceManager.getDefaultSharedPreferences(context);
+
+        if(mPrefs != null) {
+            mPrefs.unregisterOnSharedPreferenceChangeListener(this);
+        }
+
+        mPrefs = PreferenceUtils.INSTANCE.getDefaultSharedPreferences(context);
         mPrefs.registerOnSharedPreferenceChangeListener(this);
         upgradeAutocorrectionSettings(mPrefs, mRes);
     }
@@ -163,7 +218,6 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
                 return;
             }
             loadSettings(mContext, mSettingsValues.mLocale, mSettingsValues.mInputAttributes);
-            StatsUtils.onLoadSettings(mSettingsValues);
         } finally {
             mSettingsValuesLock.unlock();
         }
@@ -172,6 +226,9 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public void loadSettings(final Context context, final Locale locale,
             @Nonnull final InputAttributes inputAttributes) {
         mSettingsValuesLock.lock();
+
+        SettingsValues oldSettings = mSettingsValues;
+
         mContext = context;
         try {
             final SharedPreferences prefs = mPrefs;
@@ -184,6 +241,14 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
             mSettingsValues = job.runInLocale(mRes, locale);
         } finally {
             mSettingsValuesLock.unlock();
+        }
+
+        for (SettingsChangedListener x : settingsChangedListeners) {
+            try {
+                x.onChanged(oldSettings, mSettingsValues);
+            } catch(Exception ignored) {
+
+            }
         }
     }
 
@@ -224,9 +289,15 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     }
 
     public static boolean readBlockPotentiallyOffensive(final SharedPreferences prefs,
-            final Resources res) {
-        return prefs.getBoolean(PREF_BLOCK_POTENTIALLY_OFFENSIVE,
-                res.getBoolean(R.bool.config_block_potentially_offensive));
+                                                        final Resources res) {
+        boolean legacyValue = prefs.getBoolean(PREF_BLOCK_POTENTIALLY_OFFENSIVE_LEGACY, true);
+        return prefs.getBoolean(PREF_BLOCK_POTENTIALLY_OFFENSIVE_2, legacyValue);
+    }
+
+    public static boolean readBlockSlurs(final SharedPreferences prefs,
+                                                        final Resources res) {
+        boolean legacyValue = prefs.getBoolean(PREF_BLOCK_POTENTIALLY_OFFENSIVE_LEGACY, true);
+        return prefs.getBoolean(PREF_BLOCK_SLURS, legacyValue);
     }
 
     public static boolean readFromBuildConfigIfGestureInputEnabled(final Resources res) {
@@ -258,18 +329,6 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
         return Integer.parseInt(prefs.getString(PREF_KEY_PREVIEW_POPUP_DISMISS_DELAY,
                 Integer.toString(res.getInteger(
                         R.integer.config_key_preview_linger_timeout))));
-    }
-
-    public static boolean readShowsLanguageSwitchKey(final SharedPreferences prefs) {
-        if (prefs.contains(PREF_SUPPRESS_LANGUAGE_SWITCH_KEY)) {
-            final boolean suppressLanguageSwitchKey = prefs.getBoolean(
-                    PREF_SUPPRESS_LANGUAGE_SWITCH_KEY, false);
-            final SharedPreferences.Editor editor = prefs.edit();
-            editor.remove(PREF_SUPPRESS_LANGUAGE_SWITCH_KEY);
-            editor.putBoolean(PREF_SHOW_LANGUAGE_SWITCH_KEY, !suppressLanguageSwitchKey);
-            editor.apply();
-        }
-        return prefs.getBoolean(PREF_SHOW_LANGUAGE_SWITCH_KEY, true);
     }
 
     public static String readPrefAdditionalSubtypes(final SharedPreferences prefs,
@@ -447,11 +506,7 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
             editor.remove(PREF_AUTO_CORRECTION_THRESHOLD_OBSOLETE);
             final String autoCorrectionOff =
                     res.getString(R.string.auto_correction_threshold_mode_index_off);
-            if (thresholdSetting.equals(autoCorrectionOff)) {
-                editor.putBoolean(PREF_AUTO_CORRECTION, false);
-            } else {
-                editor.putBoolean(PREF_AUTO_CORRECTION, true);
-            }
+            editor.putBoolean(PREF_AUTO_CORRECTION, !thresholdSetting.equals(autoCorrectionOff));
             editor.commit();
         }
     }

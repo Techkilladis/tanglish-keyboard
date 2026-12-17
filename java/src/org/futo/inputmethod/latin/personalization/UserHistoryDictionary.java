@@ -24,7 +24,6 @@ import org.futo.inputmethod.latin.BinaryDictionary;
 import org.futo.inputmethod.latin.Dictionary;
 import org.futo.inputmethod.latin.ExpandableBinaryDictionary;
 import org.futo.inputmethod.latin.NgramContext;
-import org.futo.inputmethod.latin.define.DecoderSpecificConstants;
 import org.futo.inputmethod.latin.define.ProductionFlags;
 import org.futo.inputmethod.latin.makedict.DictionaryHeader;
 
@@ -106,10 +105,11 @@ public class UserHistoryDictionary extends ExpandableBinaryDictionary {
                 isValid, 1 /* count */, timestamp);
     }
 
+    public static boolean forceUncleanClose = false;
     @Override
     public void close() {
         // Flush pending writes.
-        asyncFlushBinaryDictionary();
+        if(!forceUncleanClose) asyncFlushBinaryDictionary();
         super.close();
     }
 

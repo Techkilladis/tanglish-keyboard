@@ -16,7 +16,6 @@
 
 package org.futo.inputmethod.latin;
 
-import android.inputmethodservice.InputMethodService;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -33,10 +32,14 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
 import org.futo.inputmethod.compat.InputConnectionCompatUtils;
+import org.futo.inputmethod.engine.InputMethodConnectionProvider;
 import org.futo.inputmethod.latin.common.Constants;
 import org.futo.inputmethod.latin.common.UnicodeSurrogate;
 import org.futo.inputmethod.latin.common.StringUtils;
+import org.futo.inputmethod.latin.inputlogic.InputLogic;
 import org.futo.inputmethod.latin.inputlogic.PrivateCommandPerformer;
+import org.futo.inputmethod.latin.settings.Settings;
+import org.futo.inputmethod.latin.settings.SettingsValues;
 import org.futo.inputmethod.latin.settings.SpacingAndPunctuations;
 import org.futo.inputmethod.latin.utils.CapsModeUtils;
 import org.futo.inputmethod.latin.utils.DebugLogUtils;
@@ -50,6 +53,8 @@ import java.util.concurrent.TimeUnit;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+
+import kotlin.Pair;
 
 /**
  * Enrichment class for InputConnection to simplify interaction and add functionality.
@@ -103,12 +108,12 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      * It's not really the selection start position: the selection start may not be there yet, and
      * in some cases, it may never arrive there.
      */
-    private int mExpectedSelStart = INVALID_CURSOR_POSITION; // in chars, not code points
+    public int mExpectedSelStart = INVALID_CURSOR_POSITION; // in chars, not code points
     /**
      * The expected selection end.  Only differs from mExpectedSelStart if a non-empty selection is
      * expected.  The same caveats as mExpectedSelStart apply.
      */
-    private int mExpectedSelEnd = INVALID_CURSOR_POSITION; // in chars, not code points
+    public int mExpectedSelEnd = INVALID_CURSOR_POSITION; // in chars, not code points
     /**
      * This contains the committed text immediately preceding the cursor and the composing
      * text, if any. It is refreshed when the cursor moves by calling upon the TextView.
@@ -125,7 +130,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      */
     private SpannableStringBuilder mTempObjectForCommitText = new SpannableStringBuilder();
 
-    private final InputMethodService mParent;
+    private final InputMethodConnectionProvider mConnectionProvider;
     private InputConnection mIC;
     private int mNestLevel;
 
@@ -134,16 +139,29 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      */
     private long mLastSlowInputConnectionTime = -SLOW_INPUTCONNECTION_PERSIST_MS;
 
-    public RichInputConnection(final InputMethodService parent) {
+    public RichInputConnection(final InputMethodConnectionProvider parent) {
         if(parent == null) throw new NullPointerException("Input Method Service is null");
 
-        mParent = parent;
+        mConnectionProvider = parent;
         mIC = null;
         mNestLevel = 0;
     }
 
     public boolean isConnected() {
         return mIC != null;
+    }
+
+    private void updateConnection() {
+        InputConnection ic = mConnectionProvider.getCurrentInputConnection();
+        if(ic == null) {
+            mIC = null;
+            return;
+        }
+        if(mIC != null && mIC instanceof InputConnectionInternalComposingWrapper && ((InputConnectionInternalComposingWrapper) mIC).getMTarget() == ic) return;
+
+        ic = InputConnectionInternalComposingWrapper.createWithSettingsFromContext(mConnectionProvider.getContextForSettings(), ic);
+
+        mIC = ic;
     }
 
     /**
@@ -193,8 +211,8 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     }
 
     public void beginBatchEdit() {
-        if (++mNestLevel == 1) {
-            mIC = mParent.getCurrentInputConnection();
+        /*if (++mNestLevel == 1) {
+            updateConnection();
             if (isConnected()) {
                 mIC.beginBatchEdit();
             }
@@ -205,15 +223,22 @@ public final class RichInputConnection implements PrivateCommandPerformer {
             Log.e(TAG, "Nest level too deep : " + mNestLevel);
         }
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
-        if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
+        if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();*/
     }
 
     public void endBatchEdit() {
-        if (mNestLevel <= 0) Log.e(TAG, "Batch edit not in progress!"); // TODO: exception instead
+        /*if (mNestLevel <= 0) Log.e(TAG, "Batch edit not in progress!"); // TODO: exception instead
         if (--mNestLevel == 0 && isConnected()) {
             mIC.endBatchEdit();
         }
-        if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
+        if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();*/
+    }
+
+    public void restartBatchEdit() {
+        if(mNestLevel == 1) {
+            endBatchEdit();
+            beginBatchEdit();
+        }
     }
 
     /**
@@ -248,6 +273,20 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         return true;
     }
 
+    public boolean tryExtractCursorPosition() {
+        // TODO: Might be a good idea to test if the framework can be trusted to provide accurate selectionStart
+        //  e.g. request getTextBeforeCursor(huge number), count, compare to selectionStart
+        if(!isConnected()) return false;
+
+        Pair<Integer, Integer> selection = InputConnectionUtil.INSTANCE.extractSelection(mIC, 0);
+
+        if(selection.getFirst() == -1) return false;
+
+        mExpectedSelStart = selection.getFirst();
+        mExpectedSelEnd = selection.getSecond();
+        return true;
+    }
+
     /**
      * Reload the cached text from the InputConnection.
      *
@@ -255,7 +294,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      */
     private boolean reloadTextCache() {
         mCommittedTextBeforeComposingText.setLength(0);
-        mIC = mParent.getCurrentInputConnection();
+        updateConnection();
         // Call upon the inputconnection directly since our own method is using the cache, and
         // we want to refresh it.
         final CharSequence textBeforeCursor = getTextBeforeCursorAndDetectLaggyConnection(
@@ -364,7 +403,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      */
     public int getCursorCapsMode(final int inputType,
             final SpacingAndPunctuations spacingAndPunctuations, final boolean hasSpaceBefore) {
-        mIC = mParent.getCurrentInputConnection();
+        updateConnection();
         if (!isConnected()) {
             return Constants.TextUtils.CAP_MODE_OFF;
         }
@@ -392,7 +431,8 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         // never blocks or initiates IPC.
         // TODO: don't call #toString() here. Instead, all accesses to
         // mCommittedTextBeforeComposingText should be done on the main thread.
-        return CapsModeUtils.getCapsMode(mCommittedTextBeforeComposingText.toString(), inputType,
+        String txt = mCommittedTextBeforeComposingText.toString();
+        return CapsModeUtils.getCapsMode(txt, inputType,
                 spacingAndPunctuations, hasSpaceBefore);
     }
 
@@ -402,6 +442,22 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         return Character.codePointBefore(mCommittedTextBeforeComposingText, length);
     }
 
+    public int getNthCodePointBeforeCursor(int n) {
+        int head = mCommittedTextBeforeComposingText.length();
+        for(int i=0; i<(n+1); i++) {
+            if(head < 1) return Constants.NOT_A_CODE;
+
+            int code = Character.codePointBefore(mCommittedTextBeforeComposingText, head);
+
+            if(i == n) return code;
+
+            head--;
+            if(Character.isSupplementaryCodePoint(code)) head--;
+        }
+        return Constants.NOT_A_CODE;
+    }
+
+    @Nullable
     public CharSequence getTextBeforeCursor(final int n, final int flags) {
         final int cachedLength =
                 mCommittedTextBeforeComposingText.length() + mComposingText.length();
@@ -434,7 +490,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
 
     private CharSequence getTextBeforeCursorAndDetectLaggyConnection(
             final int operation, final long timeout, final int n, final int flags) {
-        mIC = mParent.getCurrentInputConnection();
+        updateConnection();
         if (!isConnected()) {
             return null;
         }
@@ -453,7 +509,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
 
     private CharSequence getTextAfterCursorAndDetectLaggyConnection(
             final int operation, final long timeout, final int n, final int flags) {
-        mIC = mParent.getCurrentInputConnection();
+        updateConnection();
         if (!isConnected()) {
             return null;
         }
@@ -504,15 +560,21 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     }
 
     public void performEditorAction(final int actionId) {
-        mIC = mParent.getCurrentInputConnection();
+        updateConnection();
         if (isConnected()) {
             mIC.performEditorAction(actionId);
         }
     }
 
-    public void sendKeyEvent(final KeyEvent keyEvent) {
+    public boolean sendKeyEvent(final KeyEvent keyEvent) {
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
-        if (keyEvent.getAction() == KeyEvent.ACTION_DOWN) {
+
+        boolean result = false;
+        if (isConnected()) {
+            result = mIC.sendKeyEvent(keyEvent);
+        }
+
+        if (result == true && keyEvent.getAction() == KeyEvent.ACTION_DOWN) {
             if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
             // This method is only called for enter or backspace when speaking to old applications
             // (target SDK <= 15 (Build.VERSION_CODES.ICE_CREAM_SANDWICH_MR1)), or for digits.
@@ -521,48 +583,50 @@ public final class RichInputConnection implements PrivateCommandPerformer {
             // sending the key events for only Enter and Backspace because some applications
             // mistakenly catch them to do some stuff.
             switch (keyEvent.getKeyCode()) {
-            case KeyEvent.KEYCODE_ENTER:
-                mCommittedTextBeforeComposingText.append("\n");
-                mExpectedSelStart += 1;
-                mExpectedSelEnd = mExpectedSelStart;
-                break;
-            case KeyEvent.KEYCODE_DEL:
-                if (0 == mComposingText.length()) {
-                    if (mCommittedTextBeforeComposingText.length() > 0) {
-                        mCommittedTextBeforeComposingText.delete(
-                                mCommittedTextBeforeComposingText.length() - 1,
-                                mCommittedTextBeforeComposingText.length());
-                    }
-                } else {
-                    mComposingText.delete(mComposingText.length() - 1, mComposingText.length());
-                }
-                if (mExpectedSelStart > 0 && mExpectedSelStart == mExpectedSelEnd) {
-                    // TODO: Handle surrogate pairs.
-                    mExpectedSelStart -= 1;
-                }
-                mExpectedSelEnd = mExpectedSelStart;
-                break;
-            case KeyEvent.KEYCODE_UNKNOWN:
-                if (null != keyEvent.getCharacters()) {
-                    mCommittedTextBeforeComposingText.append(keyEvent.getCharacters());
-                    mExpectedSelStart += keyEvent.getCharacters().length();
+                case KeyEvent.KEYCODE_ENTER:
+                    mCommittedTextBeforeComposingText.append("\n");
+                    mExpectedSelStart += 1;
                     mExpectedSelEnd = mExpectedSelStart;
-                }
-                break;
-            default:
-                final String text = StringUtils.newSingleCodePointString(keyEvent.getUnicodeChar());
-                mCommittedTextBeforeComposingText.append(text);
-                mExpectedSelStart += text.length();
-                mExpectedSelEnd = mExpectedSelStart;
-                break;
+                    break;
+                case KeyEvent.KEYCODE_DEL:
+                    if (0 == mComposingText.length()) {
+                        if (mCommittedTextBeforeComposingText.length() > 0) {
+                            mCommittedTextBeforeComposingText.delete(
+                                    mCommittedTextBeforeComposingText.length() - 1,
+                                    mCommittedTextBeforeComposingText.length());
+                        }
+                    } else {
+                        mComposingText.delete(mComposingText.length() - 1, mComposingText.length());
+                    }
+                    if (mExpectedSelStart > 0 && mExpectedSelStart == mExpectedSelEnd) {
+                        // TODO: Handle surrogate pairs.
+                        mExpectedSelStart -= 1;
+                    }
+                    mExpectedSelEnd = mExpectedSelStart;
+                    break;
+                case KeyEvent.KEYCODE_UNKNOWN:
+                    if (null != keyEvent.getCharacters()) {
+                        mCommittedTextBeforeComposingText.append(keyEvent.getCharacters());
+                        mExpectedSelStart += keyEvent.getCharacters().length();
+                        mExpectedSelEnd = mExpectedSelStart;
+                    }
+                    break;
+                default:
+                    final int unicodeChar = keyEvent.getUnicodeChar();
+                    if(unicodeChar != 0) {
+                        final String text = StringUtils.newSingleCodePointString(unicodeChar);
+                        mCommittedTextBeforeComposingText.append(text);
+                        mExpectedSelStart += text.length();
+                        mExpectedSelEnd = mExpectedSelStart;
+                    }
+                    break;
             }
         }
-        if (isConnected()) {
-            mIC.sendKeyEvent(keyEvent);
-        }
+
+        return result;
     }
 
-    public void setComposingRegion(final int start, final int end) {
+    public void setComposingRegion(final int start, final int end, final String expectedWord) {
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
         if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
         final CharSequence textBeforeCursor =
@@ -581,7 +645,11 @@ public final class RichInputConnection implements PrivateCommandPerformer {
                     textBeforeCursor.subSequence(0, indexOfStartOfComposingText));
         }
         if (isConnected()) {
-            mIC.setComposingRegion(start, end);
+            if(mIC instanceof InputConnectionInternalComposingWrapper) {
+                ((InputConnectionInternalComposingWrapper)mIC).setComposingRegionWithText(start, end, expectedWord);
+            } else {
+                mIC.setComposingRegion(start, end);
+            }
         }
     }
 
@@ -659,7 +727,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     @Nonnull
     public NgramContext getNgramContextFromNthPreviousWord(
             final SpacingAndPunctuations spacingAndPunctuations, final int n) {
-        mIC = mParent.getCurrentInputConnection();
+        updateConnection();
         if (!isConnected()) {
             return NgramContext.EMPTY_PREV_WORDS_INFO;
         }
@@ -683,14 +751,35 @@ public final class RichInputConnection implements PrivateCommandPerformer {
                 }
             }
         }
-        return NgramContextUtils.getNgramContextFromNthPreviousWord(
+        NgramContext ngramContext = NgramContextUtils.getNgramContextFromNthPreviousWord(
                 prev, spacingAndPunctuations, n);
+
+        CharSequence seq = getTextBeforeCursor(4096, 0);
+        if(seq != null) {
+            ngramContext.fullContext = seq.toString();
+
+            if (ngramContext.fullContext.length() == 4096) {
+                int begin_index = ngramContext.fullContext.split(" ")[0].length() + 1;
+
+                // If we have a 4096 character long word with no spaces this check will fail
+                if(begin_index < 4096) {
+                    ngramContext.fullContext = String.join(" ", ngramContext.fullContext.split(" ")).substring(begin_index);
+                }
+            }
+        } else {
+            ngramContext.fullContext = "";
+        }
+
+        return ngramContext;
+
     }
 
     private static boolean isPartOfCompositionForScript(final int codePoint,
-            final SpacingAndPunctuations spacingAndPunctuations, final int scriptId) {
+            final SettingsValues settingsValues, final int scriptId) {
         // We always consider word connectors part of compositions.
+        final SpacingAndPunctuations spacingAndPunctuations = settingsValues.mSpacingAndPunctuations;
         return spacingAndPunctuations.isWordConnector(codePoint)
+                || settingsValues.isWordCodePoint(codePoint) // TODO: This wasn't originally here, why not?
                 // Otherwise, it's part of composition if it's part of script and not a separator.
                 || (!spacingAndPunctuations.isWordSeparator(codePoint)
                         && ScriptUtils.isLetterPartOfScript(codePoint, scriptId));
@@ -699,22 +788,31 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     /**
      * Returns the text surrounding the cursor.
      *
-     * @param spacingAndPunctuations the rules for spacing and punctuation
+     * @param settingsValues for the rules for spacing and punctuation
      * @param scriptId the script we consider to be writing words, as one of ScriptUtils.SCRIPT_*
      * @return a range containing the text surrounding the cursor
      */
-    public TextRange getWordRangeAtCursor(final SpacingAndPunctuations spacingAndPunctuations,
-            final int scriptId) {
-        mIC = mParent.getCurrentInputConnection();
+    public TextRange getWordRangeAtCursor(final SettingsValues settingsValues,
+            final int scriptId, final boolean checkAfter) {
+        updateConnection();
         if (!isConnected()) {
             return null;
         }
+
+        // In some editors, due to batch edit, we will receive stale information after having
+        // just performed an action (e.g. deleted text). Restarting batch edit will force
+        // the editor to process actions so far
+        restartBatchEdit();
+
         final CharSequence before = getTextBeforeCursorAndDetectLaggyConnection(
                 OPERATION_GET_WORD_RANGE_AT_CURSOR,
                 SLOW_INPUT_CONNECTION_ON_PARTIAL_RELOAD_MS,
                 NUM_CHARS_TO_GET_BEFORE_CURSOR,
                 InputConnection.GET_TEXT_WITH_STYLES);
-        final CharSequence after = getTextAfterCursorAndDetectLaggyConnection(
+
+        CharSequence after = "";
+
+        if(checkAfter) after = getTextAfterCursorAndDetectLaggyConnection(
                 OPERATION_GET_WORD_RANGE_AT_CURSOR,
                 SLOW_INPUT_CONNECTION_ON_PARTIAL_RELOAD_MS,
                 NUM_CHARS_TO_GET_AFTER_CURSOR,
@@ -727,7 +825,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         int startIndexInBefore = before.length();
         while (startIndexInBefore > 0) {
             final int codePoint = Character.codePointBefore(before, startIndexInBefore);
-            if (!isPartOfCompositionForScript(codePoint, spacingAndPunctuations, scriptId)) {
+            if (!isPartOfCompositionForScript(codePoint, settingsValues, scriptId)) {
                 break;
             }
             --startIndexInBefore;
@@ -740,7 +838,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         int endIndexInAfter = -1;
         while (++endIndexInAfter < after.length()) {
             final int codePoint = Character.codePointAt(after, endIndexInAfter);
-            if (!isPartOfCompositionForScript(codePoint, spacingAndPunctuations, scriptId)) {
+            if (!isPartOfCompositionForScript(codePoint, settingsValues, scriptId)) {
                 break;
             }
             if (Character.isSupplementaryCodePoint(codePoint)) {
@@ -776,9 +874,11 @@ public final class RichInputConnection implements PrivateCommandPerformer {
             consideredCodePoint = 0 == indexOfCodePointInJavaChars ? Constants.NOT_A_CODE
                     : textBeforeCursor.codePointBefore(indexOfCodePointInJavaChars);
         }
-        return !(Constants.NOT_A_CODE == consideredCodePoint
-                || spacingAndPunctuations.isWordSeparator(consideredCodePoint)
-                || spacingAndPunctuations.isWordConnector(consideredCodePoint));
+
+        if(consideredCodePoint == Constants.NOT_A_CODE) return false;
+        if(spacingAndPunctuations.isWordSeparator(consideredCodePoint)) return false;
+
+        return spacingAndPunctuations.isWordCodePoint(consideredCodePoint);
     }
 
     public boolean isCursorFollowedByWordCharacter(
@@ -795,12 +895,34 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         return true;
     }
 
+    public boolean isCursorPrecededByWordCharacter(
+            final SpacingAndPunctuations spacingAndPunctuations) {
+        final CharSequence before = getTextBeforeCursor(1, 0);
+        if (TextUtils.isEmpty(before)) {
+            return false;
+        }
+        final int codePointBeforeCursor = Character.codePointAt(before, 0);
+        if (spacingAndPunctuations.isWordSeparator(codePointBeforeCursor)
+                || spacingAndPunctuations.isWordConnector(codePointBeforeCursor)) {
+            return false;
+        }
+        return true;
+    }
+
     public void removeTrailingSpace() {
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
         final int codePointBeforeCursor = getCodePointBeforeCursor();
         if (Constants.CODE_SPACE == codePointBeforeCursor) {
             deleteTextBeforeCursor(1);
         }
+    }
+
+    public void removeLeadingSpace() {
+        if (DEBUG_BATCH_NESTING) checkBatchEdit();
+        if(spaceFollowsCursor()) {
+            mIC.deleteSurroundingText(0, 1);
+        }
+        if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
     }
 
     public boolean sameAsTextBeforeCursor(final CharSequence text) {
@@ -813,13 +935,13 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         // Here we test whether we indeed have a period and a space before us. This should not
         // be needed, but it's there just in case something went wrong.
         final CharSequence textBeforeCursor = getTextBeforeCursor(2, 0);
-        if (!TextUtils.equals(spacingAndPunctuations.mSentenceSeparatorAndSpace,
+        if (!TextUtils.equals(spacingAndPunctuations.sentenceSeparatorAndSpace,
                 textBeforeCursor)) {
             // Theoretically we should not be coming here if there isn't ". " before the
             // cursor, but the application may be changing the text while we are typing, so
             // anything goes. We should not crash.
             Log.d(TAG, "Tried to revert double-space combo but we didn't find \""
-                    + spacingAndPunctuations.mSentenceSeparatorAndSpace
+                    + spacingAndPunctuations.sentenceSeparatorAndSpace
                     + "\" just before the cursor.");
             return false;
         }
@@ -853,6 +975,28 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         return true;
     }
 
+    public boolean revertPrefixSpace() {
+        if (DEBUG_BATCH_NESTING) checkBatchEdit();
+
+        final CharSequence textBeforeCursor = getTextBeforeCursor(2, 0);
+        // NOTE: This does not work with surrogate pairs. Hopefully when the keyboard is able to
+        // enter surrogate pairs this code will have been removed.
+        if (TextUtils.isEmpty(textBeforeCursor)
+                || (Constants.CODE_SPACE != textBeforeCursor.charAt(0))) {
+            // We may only come here if the application is changing the text while we are typing.
+            // This is quite a broken case, but not logically impossible, so we shouldn't crash,
+            // but some debugging log may be in order.
+            Log.d(TAG, "Tried to revert a prefix space but we didn't "
+                    + "find a space just before the symbol.");
+            return false;
+        }
+
+        deleteTextBeforeCursor(2);
+        final String text = String.valueOf(textBeforeCursor.charAt(1));
+        commitText(text, 1);
+        return true;
+    }
+
     /**
      * Heuristic to determine if this is an expected update of the cursor.
      *
@@ -874,7 +1018,8 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      * @return whether this is a belated expected update or not.
      */
     public boolean isBelatedExpectedUpdate(final int oldSelStart, final int newSelStart,
-            final int oldSelEnd, final int newSelEnd) {
+            final int oldSelEnd, final int newSelEnd,
+            final int composingStart, final int composingEnd) {
         // This update is "belated" if we are expecting it. That is, mExpectedSelStart and
         // mExpectedSelEnd match the new values that the TextView is updating TO.
         if (mExpectedSelStart == newSelStart && mExpectedSelEnd == newSelEnd) return true;
@@ -893,6 +1038,15 @@ public final class RichInputConnection implements PrivateCommandPerformer {
                 && (newSelEnd - oldSelEnd) * (mExpectedSelEnd - newSelEnd) >= 0;
     }
 
+    public void updateICCursor(final int oldSelStart, final int newSelStart,
+                             final int oldSelEnd, final int newSelEnd) {
+        if(mIC != null && mIC instanceof InputConnectionInternalComposingWrapper) {
+            if(!((InputConnectionInternalComposingWrapper) mIC).mightBeBelated(oldSelStart, oldSelEnd, newSelStart, newSelEnd)) {
+                ((InputConnectionInternalComposingWrapper) mIC).cursorUpdated(oldSelStart, oldSelEnd, newSelStart, newSelEnd);
+            }
+        }
+    }
+
     /**
      * Looks at the text just before the cursor to find out if it looks like a URL.
      *
@@ -902,6 +1056,60 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      */
     public boolean textBeforeCursorLooksLikeURL() {
         return StringUtils.lastPartLooksLikeURL(mCommittedTextBeforeComposingText);
+    }
+
+    /**
+     * Returns the codepoint immediately after cursor, or NOT_A_CODE
+     */
+    public int getCodePointAfterCursor() {
+        // TODO: only does char at the moment
+        final CharSequence s = getTextAfterCursor(1, 0);
+        if(s == null || s.length() <= 0) return Constants.NOT_A_CODE;
+        return s.charAt(0);
+    }
+
+    /**
+     * Returns true if there is a space immediately after the cursor
+     */
+    public boolean spaceFollowsCursor() {
+        return getCodePointAfterCursor() == Constants.CODE_SPACE;
+    }
+
+    /**
+     * Returns true if there is a space immediately before the cursor
+     */
+    public boolean spacePrecedesCursor() {
+        final CharSequence s = getTextBeforeCursor(1, 0);
+        if(s == null || s.length() <= 0) return false;
+        return s.charAt(0) == Constants.CODE_SPACE;
+    }
+
+    /**
+     * Returns true if we can confirm there is no whitespace preceding the cursor
+     */
+    public boolean cursorNotPrecededByWhitespace() {
+        final CharSequence s = getTextBeforeCursor(1, 0);
+        if(s == null) return false;
+        if(s.length() == 0) return false;
+        return !Character.isWhitespace(s.charAt(0));
+    }
+
+    /**
+     * Returns true if there is a space immediately before the composing text
+     */
+    public boolean spacePrecedesComposingText() {
+        final CharSequence s = mCommittedTextBeforeComposingText;
+        if(s == null || s.length() <= 0) return false;
+        return s.charAt(s.length() - 1) == Constants.CODE_SPACE;
+    }
+
+    /**
+     * Returns true if there is a digit immediately before the cursor
+     */
+    public boolean digitPrecedesCursor() {
+        final CharSequence s = getTextBeforeCursor(1, 0);
+        if(s == null || s.length() <= 0) return false;
+        return Character.isDigit(s.charAt(0));
     }
 
     /**
@@ -916,6 +1124,17 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     }
 
     /**
+     * Looks at the text just before the cursor to find out if we are inside a double quote.
+     *
+     * As with #textBeforeCursorLooksLikeURL, this is dependent on how much text we have cached.
+     * However this won't be a concrete problem in most situations, as the cache is almost always
+     * long enough for this use.
+     */
+    public boolean isPotentiallyWritingSchema() {
+        return StringUtils.isPotentiallyWritingSchema(mCommittedTextBeforeComposingText);
+    }
+
+    /**
      * Try to get the text from the editor to expose lies the framework may have been
      * telling us. Concretely, when the device rotates and when the keyboard reopens in the same
      * text field after having been closed with the back key, the frameworks tells us about where
@@ -925,8 +1144,9 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      * detect the most damaging cases: when the cursor position is declared to be much smaller
      * than it really is.
      */
-    public void tryFixLyingCursorPosition() {
-        mIC = mParent.getCurrentInputConnection();
+    public boolean tryFixLyingCursorPosition() {
+        updateConnection();
+        if(tryExtractCursorPosition()) return true;
         final CharSequence textBeforeCursor = getTextBeforeCursor(
                 Constants.EDITOR_CONTENTS_CACHE_SIZE, 0);
         final CharSequence selectedText = isConnected() ? mIC.getSelectedText(0 /* flags */) : null;
@@ -944,6 +1164,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
             // Interestingly, in either case, chances are any action the user takes next will result
             // in a call to onUpdateSelection, which should set things right.
             mExpectedSelStart = mExpectedSelEnd = Constants.NOT_A_CURSOR_POSITION;
+            return false;
         } else {
             final int textLength = textBeforeCursor.length();
             if (textLength < Constants.EDITOR_CONTENTS_CACHE_SIZE
@@ -961,13 +1182,15 @@ public final class RichInputConnection implements PrivateCommandPerformer {
                 if (wasEqual || mExpectedSelStart > mExpectedSelEnd) {
                     mExpectedSelEnd = mExpectedSelStart;
                 }
+                return true;
             }
         }
+        return false;
     }
 
     @Override
     public boolean performPrivateCommand(final String action, final Bundle data) {
-        mIC = mParent.getCurrentInputConnection();
+        updateConnection();
         if (!isConnected()) {
             return false;
         }
@@ -978,10 +1201,19 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         return mExpectedSelStart;
     }
 
+    public int getExtractedSelectionStart() {
+        if(!isConnected()) return -1;
+        return InputConnectionUtil.INSTANCE.extractSelection(mIC, 0).getFirst();
+    }
+
     public int getExpectedSelectionEnd() {
         return mExpectedSelEnd;
     }
 
+    public int getExtractedSelectionEnd() {
+        if(!isConnected()) return -1;
+        return InputConnectionUtil.INSTANCE.extractSelection(mIC, 0).getSecond();
+    }
     /**
      * @return whether there is a selection currently active.
      */
@@ -1027,11 +1259,145 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      */
     public boolean requestCursorUpdates(final boolean enableMonitor,
             final boolean requestImmediateCallback) {
-        mIC = mParent.getCurrentInputConnection();
+        updateConnection();
         if (!isConnected()) {
             return false;
         }
         return InputConnectionCompatUtils.requestCursorUpdates(
                 mIC, enableMonitor, requestImmediateCallback);
+    }
+
+    public boolean hasCursorPosition() {
+        return mExpectedSelStart != INVALID_CURSOR_POSITION && mExpectedSelEnd != INVALID_CURSOR_POSITION;
+    }
+
+    /**
+     * Some chars, such as emoji consist of 2 chars (surrogate pairs). We should treat them as one character.
+     */
+    public int getUnicodeSteps(int chars, boolean rightSidePointer) {
+        int steps = 0;
+        if (chars < 0) {
+            CharSequence charsBeforeCursor = !rightSidePointer && hasSelection() ?
+                    getSelectedText(0) :
+                    getTextBeforeCursor(-chars * 2, 0);
+            if (charsBeforeCursor != null) {
+                for (int i = charsBeforeCursor.length() - 1; i >= 0 && chars < 0; i--, chars++, steps--) {
+                    if (Character.isSurrogate(charsBeforeCursor.charAt(i))) {
+                        steps--;
+                        i--;
+                    }
+                }
+            }
+        } else if (chars > 0) {
+            CharSequence charsAfterCursor = rightSidePointer && hasSelection() ?
+                    getSelectedText(0) :
+                    getTextAfterCursor(chars * 2, 0);
+            if (charsAfterCursor != null) {
+                for (int i = 0; i < charsAfterCursor.length() && chars > 0; i++, chars--, steps++) {
+                    if (Character.isSurrogate(charsAfterCursor.charAt(i))) {
+                        steps++;
+                        i++;
+                    }
+                }
+            }
+        }
+        return steps;
+    }
+
+    private int getCharacterClass(char c) {
+        if(Character.isLetter(c) || c == '_' || Character.isDigit(c) || c == '\'') return 1;
+        else if(Character.isWhitespace(c)) return 2;
+        else return 3;
+    }
+
+    /**
+     * Gets number of steps needed to step by a whole word
+     * @param direction direction to step, only sign is checked
+     * @param rightSidePointer whether or not right side is fixed
+     * @return number of characters to step
+     */
+    public int getWordBoundarySteps(int direction, boolean rightSidePointer) {
+        int steps = 0;
+        if (direction < 0) {
+            CharSequence charsBeforeCursor = !rightSidePointer && hasSelection() ?
+                    getSelectedText(0) :
+                    getTextBeforeCursor(64, 0);
+
+            if (charsBeforeCursor != null) {
+                int i = charsBeforeCursor.length() - 1;
+
+                // Skip trailing whitespace
+                while (i >= 0 && Character.isWhitespace(charsBeforeCursor.charAt(i))) {
+                    i--;
+                    steps--;
+                }
+
+                // Find the last word boundary
+                int charClass = i >= 0 ? getCharacterClass(charsBeforeCursor.charAt(i)) : -1;
+                while (i >= 0 && getCharacterClass(charsBeforeCursor.charAt(i)) == charClass) {
+                    i--;
+                    steps--;
+                }
+
+                if(!rightSidePointer) {
+                    // Skip initial whitespace
+                    while (i >= 0 && Character.isWhitespace(charsBeforeCursor.charAt(i))) {
+                        i--;
+                        steps--;
+                    }
+                }
+            }
+        } else if (direction > 0) {
+            CharSequence charsAfterCursor = rightSidePointer && hasSelection() ?
+                    getSelectedText(0) :
+                    getTextAfterCursor(64, 0);
+            if (charsAfterCursor != null) {
+                int i = 0;
+
+                // Skip initial whitespace
+                while (i < charsAfterCursor.length() && Character.isWhitespace(charsAfterCursor.charAt(i))) {
+                    i++;
+                    steps++;
+                }
+
+                // Find the first word boundary
+                int charClass = i < charsAfterCursor.length() ? getCharacterClass(charsAfterCursor.charAt(i)) : -1;
+                while (i < charsAfterCursor.length() && getCharacterClass(charsAfterCursor.charAt(i)) == charClass) {
+                    i++;
+                    steps++;
+                }
+
+                if(rightSidePointer) {
+                    // Skip trailing whitespace
+                    while (i < charsAfterCursor.length() && Character.isWhitespace(charsAfterCursor.charAt(i))) {
+                        i++;
+                        steps++;
+                    }
+                }
+            }
+        }
+        return steps;
+    }
+
+    public StringBuilder getComposingTextForDebug() {
+        return mComposingText;
+    }
+
+    public StringBuilder getCommittedTextBeforeComposingTextForDebug() {
+        return mCommittedTextBeforeComposingText;
+    }
+
+    public void send() {
+        if(mIC == null) return;
+        if(!(mIC instanceof InputConnectionInternalComposingWrapper)) return;
+        ((InputConnectionInternalComposingWrapper)mIC).send();
+    }
+    public boolean useAutoCorrectIndicator() {
+        return !(mIC instanceof InputConnectionInternalComposingWrapper);
+    }
+
+    public boolean isCursorTouchingNumber() {
+        final int codeBefore = getCodePointBeforeCursor();
+        return codeBefore >= '0' && codeBefore <= '9';
     }
 }

@@ -126,10 +126,7 @@ public final class AccessibilityUtils {
      *
      * @return {@code true} if the device should obscure password characters.
      */
-    @SuppressWarnings("deprecation")
-    public boolean shouldObscureInput(final EditorInfo editorInfo) {
-        if (editorInfo == null) return false;
-
+    public boolean shouldObscureInput() {
         // The user can optionally force speaking passwords.
         if (SettingsSecureCompatUtils.ACCESSIBILITY_SPEAK_PASSWORD != null) {
             final boolean speakPassword = Settings.Secure.getInt(mContext.getContentResolver(),
@@ -141,6 +138,20 @@ public final class AccessibilityUtils {
         if (mAudioManager.isWiredHeadsetOn() || mAudioManager.isBluetoothA2dpOn()) {
             return false;
         }
+
+        return true;
+    }
+
+    /**
+     * Returns whether the device should obscure typed password characters.
+     * Typically this means speaking "dot" in place of non-control characters.
+     *
+     * @return {@code true} if the device should obscure password characters.
+     */
+    @SuppressWarnings("deprecation")
+    public boolean shouldObscureInput(final EditorInfo editorInfo) {
+        if (editorInfo == null) return false;
+        if (!shouldObscureInput()) return false;
 
         // Don't speak if the IME is connected to a password field.
         return InputTypeUtils.isPasswordInputType(editorInfo.inputType);
@@ -185,9 +196,9 @@ public final class AccessibilityUtils {
                 if (shouldObscure) {
                     // This should never happen, but just in case...
                     return mContext.getString(R.string.spoken_auto_correct_obscured,
-                            keyCodeDescription);
+                            keyCodeDescription + "\u034F");
                 }
-                return mContext.getString(R.string.spoken_auto_correct, keyCodeDescription,
+                return mContext.getString(R.string.spoken_auto_correct, keyCodeDescription + "\u034F",
                         mTypedWord, mAutoCorrectionWord);
             }
         }
@@ -219,13 +230,7 @@ public final class AccessibilityUtils {
         event.setEnabled(true);
         event.getText().add(text);
 
-        // Platforms starting at SDK version 16 (Build.VERSION_CODES.JELLY_BEAN) should use
-        // announce events.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
-            event.setEventType(AccessibilityEventCompat.TYPE_ANNOUNCEMENT);
-        } else {
-            event.setEventType(AccessibilityEvent.TYPE_VIEW_FOCUSED);
-        }
+        event.setEventType(AccessibilityEvent.TYPE_ANNOUNCEMENT);
 
         final ViewParent viewParent = view.getParent();
         if ((viewParent == null) || !(viewParent instanceof ViewGroup)) {

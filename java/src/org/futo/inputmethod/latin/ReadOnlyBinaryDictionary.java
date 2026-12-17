@@ -50,6 +50,18 @@ public final class ReadOnlyBinaryDictionary extends Dictionary {
     }
 
     @Override
+    public ArrayList<Integer> getNextValidCodePoints(ComposedData composedData) {
+        if (isValidDictionary() && mLock.readLock().tryLock()) {
+            try {
+                return mBinaryDictionary.getNextValidCodePoints(composedData);
+            } finally {
+                mLock.readLock().unlock();
+            }
+        }
+        return null;
+    }
+
+    @Override
     public ArrayList<SuggestedWordInfo> getSuggestions(final ComposedData composedData,
             final NgramContext ngramContext, final long proximityInfoHandle,
             final SettingsValuesForSuggestion settingsValuesForSuggestion,
@@ -123,5 +135,13 @@ public final class ReadOnlyBinaryDictionary extends Dictionary {
         } finally {
             mLock.writeLock().unlock();
         }
+    }
+
+    public long getITrie(final String letters, boolean allowBadWords) {
+        if (mBinaryDictionary == null || !mBinaryDictionary.isValidDictionary()) {
+            return 0;
+        }
+
+        return mBinaryDictionary.getITrie(letters, allowBadWords);
     }
 }

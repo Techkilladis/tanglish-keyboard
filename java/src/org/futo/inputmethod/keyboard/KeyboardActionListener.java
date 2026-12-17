@@ -101,7 +101,16 @@ public interface KeyboardActionListener {
      */
     public boolean onCustomRequest(int requestCode);
 
+    public void onMovePointer(int steps);
+    public void onMoveDeletePointer(int steps);
+    public void onUpWithDeletePointerActive();
+    public void onUpWithPointerActive();
+    public void onMovingCursorLockEvent(boolean canMoveCursor);
+
     public static final KeyboardActionListener EMPTY_LISTENER = new Adapter();
+
+    public void onSwipeLanguageProgress(float progress);
+    public void onSwipeLanguageReleased();
 
     public static class Adapter implements KeyboardActionListener {
         @Override
@@ -125,8 +134,20 @@ public interface KeyboardActionListener {
         @Override
         public void onFinishSlidingInput() {}
         @Override
-        public boolean onCustomRequest(int requestCode) {
-            return false;
-        }
+        public boolean onCustomRequest(int requestCode) { return false; }
+        @Override
+        public void onMovePointer(int steps) {}
+        @Override
+        public void onMoveDeletePointer(int steps) {}
+        @Override
+        public void onUpWithDeletePointerActive() {}
+        @Override
+        public void onUpWithPointerActive() {}
+        @Override
+        public void onSwipeLanguageReleased() {}
+        @Override
+        public void onSwipeLanguageProgress(float progress) {}
+        @Override
+        public void onMovingCursorLockEvent(boolean canMoveCursor) {}
     }
 }

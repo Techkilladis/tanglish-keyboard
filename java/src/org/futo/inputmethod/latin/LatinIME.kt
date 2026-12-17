@@ -1,415 +1,616 @@
 package org.futo.inputmethod.latin
 
-import android.content.ComponentCallbacks2
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
+import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.CompletionInfo
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InlineSuggestion
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodSubtype
 import androidx.annotation.RequiresApi
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.key
-import androidx.compose.ui.Alignment.Companion.CenterVertically
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.findViewTreeLifecycleOwner
-import androidx.lifecycle.findViewTreeViewModelStoreOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
-import androidx.savedstate.findViewTreeSavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.futo.inputmethod.accessibility.AccessibilityUtils
+import org.futo.inputmethod.engine.ExpandableSuggestionBarConfiguration
+import org.futo.inputmethod.engine.IMEManager
+import org.futo.inputmethod.engine.general.WordLearner
+import org.futo.inputmethod.latin.SuggestedWords.SuggestedWordInfo
 import org.futo.inputmethod.latin.common.Constants
-import org.futo.inputmethod.latin.uix.Action
-import org.futo.inputmethod.latin.uix.ActionBar
-import org.futo.inputmethod.latin.uix.ActionInputTransaction
-import org.futo.inputmethod.latin.uix.ActionWindow
+import org.futo.inputmethod.latin.settings.Settings
 import org.futo.inputmethod.latin.uix.BasicThemeProvider
+import org.futo.inputmethod.latin.uix.DataStoreHelper
 import org.futo.inputmethod.latin.uix.DynamicThemeProvider
 import org.futo.inputmethod.latin.uix.DynamicThemeProviderOwner
-import org.futo.inputmethod.latin.uix.KeyboardManagerForAction
-import org.futo.inputmethod.latin.uix.PersistentActionState
+import org.futo.inputmethod.latin.uix.EmojiTracker.useEmoji
+import org.futo.inputmethod.latin.uix.HiddenKeysSetting
+import org.futo.inputmethod.latin.uix.KeyBordersSetting
+import org.futo.inputmethod.latin.uix.KeyHintsSetting
+import org.futo.inputmethod.latin.uix.KeyboardColorScheme
+import org.futo.inputmethod.latin.uix.SUGGESTION_BLACKLIST
+import org.futo.inputmethod.latin.uix.SettingsKey
 import org.futo.inputmethod.latin.uix.THEME_KEY
-import org.futo.inputmethod.latin.uix.actions.VoiceInputAction
+import org.futo.inputmethod.latin.uix.UixManager
+import org.futo.inputmethod.latin.uix.actions.CanThrowIfDebug
 import org.futo.inputmethod.latin.uix.createInlineSuggestionsRequest
-import org.futo.inputmethod.latin.uix.deferGetSetting
-import org.futo.inputmethod.latin.uix.deferSetSetting
+import org.futo.inputmethod.latin.uix.dataStore
 import org.futo.inputmethod.latin.uix.differsFrom
-import org.futo.inputmethod.latin.uix.inflateInlineSuggestion
-import org.futo.inputmethod.latin.uix.theme.DarkColorScheme
+import org.futo.inputmethod.latin.uix.forceUnlockDatastore
+import org.futo.inputmethod.latin.uix.getSetting
+import org.futo.inputmethod.latin.uix.getSettingBlocking
+import org.futo.inputmethod.latin.uix.getSettingFlow
+import org.futo.inputmethod.latin.uix.isDirectBootUnlocked
+import org.futo.inputmethod.latin.uix.safeKeyboardPadding
+import org.futo.inputmethod.latin.uix.setSetting
 import org.futo.inputmethod.latin.uix.theme.ThemeOption
-import org.futo.inputmethod.latin.uix.theme.ThemeOptions
-import org.futo.inputmethod.latin.uix.theme.Typography
-import org.futo.inputmethod.latin.uix.theme.UixThemeWrapper
-import org.futo.inputmethod.latin.uix.theme.presets.ClassicMaterialDark
-import org.futo.inputmethod.latin.uix.theme.presets.DynamicSystemTheme
-import org.futo.inputmethod.latin.uix.theme.presets.VoiceInputTheme
+import org.futo.inputmethod.latin.uix.theme.applyWindowColors
+import org.futo.inputmethod.latin.uix.theme.getThemeOption
+import org.futo.inputmethod.latin.uix.theme.orDefault
+import org.futo.inputmethod.latin.uix.theme.presets.DefaultDarkScheme
+import org.futo.inputmethod.latin.utils.JniUtils
+import org.futo.inputmethod.updates.scheduleUpdateCheckingJob
+import org.futo.inputmethod.v2keyboard.ComputedKeyboardSize
+import org.futo.inputmethod.v2keyboard.FloatingKeyboardSize
+import org.futo.inputmethod.v2keyboard.KeyboardSettings
+import org.futo.inputmethod.v2keyboard.KeyboardSizeSettingKind
+import org.futo.inputmethod.v2keyboard.KeyboardSizeStateProvider
+import org.futo.inputmethod.v2keyboard.KeyboardSizingCalculator
+import org.futo.inputmethod.v2keyboard.LayoutManager
+import org.futo.inputmethod.v2keyboard.dimensionsSameAs
+import org.futo.inputmethod.v2keyboard.getPrimaryLayoutOverride
+import org.futo.inputmethod.v2keyboard.isFoldableInnerDisplayAllowed
+import kotlin.math.roundToInt
 
-class LatinIME : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner,
-    LatinIMELegacy.SuggestionStripController, DynamicThemeProviderOwner, KeyboardManagerForAction {
+/** Whether or not we can render into the navbar */
+val SupportsNavbarExtension = Build.VERSION.SDK_INT >= 28
 
-    private val mSavedStateRegistryController = SavedStateRegistryController.create(this)
+val SupportsNonComposing = Build.VERSION.SDK_INT >= 31
 
-    override val savedStateRegistry: SavedStateRegistry
-        get() = mSavedStateRegistryController.savedStateRegistry
+val UseTransparentNavbar =
+    // https://github.com/futo-org/android-keyboard/issues/772
+    !Build.MANUFACTURER.lowercase().contains("motorola")
 
-    private val mLifecycleRegistry = LifecycleRegistry(this)
-    private fun handleLifecycleEvent(event: Lifecycle.Event) =
-        mLifecycleRegistry.handleLifecycleEvent(event)
+val HideKeyboardWhenHardKeyboardConnected = SettingsKey(
+    booleanPreferencesKey("hideKeyboardWhenHardKeyboardConnected"),
+    false
+)
 
-    override val lifecycle
-        get() = mLifecycleRegistry
+private class UnlockedBroadcastReceiver(val onDeviceUnlocked: () -> Unit) : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+        if (intent?.action == Intent.ACTION_USER_UNLOCKED) {
+            onDeviceUnlocked()
+        }
+    }
+}
 
-    private val store = ViewModelStore()
-    override val viewModelStore
-        get() = store
+open class InputMethodServiceCompose : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
+    private lateinit var mLifecycleRegistry: LifecycleRegistry
+    private lateinit var mViewModelStore: ViewModelStore
+    private lateinit var mSavedStateRegistryController: SavedStateRegistryController
 
-    private fun setOwners() {
+    fun setOwners() {
         val decorView = window.window?.decorView
-        if (decorView?.findViewTreeLifecycleOwner() == null) {
-            decorView?.setViewTreeLifecycleOwner(this)
-        }
-        if (decorView?.findViewTreeViewModelStoreOwner() == null) {
-            decorView?.setViewTreeViewModelStoreOwner(this)
-        }
-        if (decorView?.findViewTreeSavedStateRegistryOwner() == null) {
-            decorView?.setViewTreeSavedStateRegistryOwner(this)
-        }
-    }
-
-    private var composeView: ComposeView? = null
-
-    private val latinIMELegacy = LatinIMELegacy(
-        this as InputMethodService,
-        this as LatinIMELegacy.SuggestionStripController
-    )
-
-    private var activeThemeOption: ThemeOption? = null
-    private var activeColorScheme = DarkColorScheme
-    private var colorSchemeLoaderJob: Job? = null
-
-    private var drawableProvider: DynamicThemeProvider? = null
-
-    private var currWindowAction: Action? = null
-    private var currWindowActionWindow: ActionWindow? = null
-    private var persistentStates: HashMap<Action, PersistentActionState?> = hashMapOf()
-    private fun isActionWindowOpen(): Boolean {
-        return currWindowActionWindow != null
-    }
-
-    private var inlineSuggestions: List<MutableState<View?>> = listOf()
-
-    private var lastEditorInfo: EditorInfo? = null
-
-    // TODO: Calling this repeatedly as the theme changes tends to slow everything to a crawl
-    private fun recreateKeyboard() {
-        latinIMELegacy.updateTheme()
-        latinIMELegacy.mKeyboardSwitcher.mState.onLoadKeyboard(latinIMELegacy.currentAutoCapsState, latinIMELegacy.currentRecapitalizeState);
-    }
-
-    private fun updateDrawableProvider(colorScheme: ColorScheme) {
-        activeColorScheme = colorScheme
-        drawableProvider = BasicThemeProvider(this, overrideColorScheme = colorScheme)
-
-        window.window?.navigationBarColor = drawableProvider!!.primaryKeyboardColor
-        setContent()
-    }
-
-    override fun getDrawableProvider(): DynamicThemeProvider {
-        if (drawableProvider == null) {
-            if (colorSchemeLoaderJob != null && !colorSchemeLoaderJob!!.isCompleted) {
-                // Must have completed by now!
-                runBlocking {
-                    colorSchemeLoaderJob!!.join()
-                }
-            }
-            drawableProvider = BasicThemeProvider(this, activeColorScheme)
-        }
-
-        return drawableProvider!!
-    }
-
-    private fun updateColorsIfDynamicChanged() {
-        if(activeThemeOption?.dynamic == true) {
-            val currColors = activeColorScheme
-            val nextColors = activeThemeOption!!.obtainColors(this)
-
-            if(currColors.differsFrom(nextColors)) {
-                updateDrawableProvider(nextColors)
-                recreateKeyboard()
-            }
-        }
-
-        deferGetSetting(THEME_KEY) { key ->
-            if(key != activeThemeOption?.key) {
-                ThemeOptions[key]?.let { updateTheme(it) }
-            }
-        }
+        decorView?.setViewTreeLifecycleOwner(this)
+        decorView?.setViewTreeViewModelStoreOwner(this)
+        decorView?.setViewTreeSavedStateRegistryOwner(this)
     }
 
     override fun onCreate() {
         super.onCreate()
 
-        colorSchemeLoaderJob = deferGetSetting(THEME_KEY) {
-            val themeOptionFromSettings = ThemeOptions[it]
-            val themeOption = when {
-                themeOptionFromSettings == null -> VoiceInputTheme
-                !themeOptionFromSettings.available(this@LatinIME) -> VoiceInputTheme
-                else -> themeOptionFromSettings
-            }
+        mLifecycleRegistry = LifecycleRegistry(this)
+        mLifecycleRegistry.currentState = Lifecycle.State.INITIALIZED
 
-            activeThemeOption = themeOption
-            activeColorScheme = themeOption.obtainColors(this@LatinIME)
-        }
+        mViewModelStore = ViewModelStore()
 
+        mSavedStateRegistryController = SavedStateRegistryController.create(this)
         mSavedStateRegistryController.performRestore(null)
-        handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
-        latinIMELegacy.onCreate()
+        mLifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        mLifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
     }
 
     override fun onDestroy() {
+        super.onDestroy()
+        mLifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        mLifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        mLifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    }
+
+    override fun onWindowHidden() {
+        super.onWindowHidden()
+        mLifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+    }
+
+    override val lifecycle: Lifecycle
+        get() = mLifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry
+        get() = mSavedStateRegistryController.savedStateRegistry
+    override val viewModelStore: ViewModelStore
+        get() = mViewModelStore
+
+    internal var composeView: ComposeView? = null
+
+    override fun onCreateInputView(): View =
+        ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setParentCompositionContext(null)
+
+            setOwners()
+
+            composeView = this
+        }
+}
+
+class LatinIME : InputMethodServiceCompose(), LatinIMELegacy.SuggestionStripController,
+        DynamicThemeProviderOwner, FoldStateProvider, KeyboardSizeStateProvider {
+
+    val imeManager = IMEManager(this)
+
+    val latinIMELegacy = LatinIMELegacy(
+        this as InputMethodService,
+        this as LatinIMELegacy.SuggestionStripController,
+    )
+
+    val uixManager = UixManager(this)
+
+    val sizingCalculator = KeyboardSizingCalculator(this, uixManager)
+
+    private var activeThemeOption: ThemeOption? = null
+    private val activeColorScheme = mutableStateOf(DefaultDarkScheme.obtainColors(this))
+    private var pendingRecreateKeyboard: Boolean = false
+
+    val colorScheme get() = activeColorScheme.value
+    val keyboardColor get() = colorScheme.keyboardSurface.let { fallback ->
+        drawableProvider?.keyboardColor?.let { androidx.compose.ui.graphics.Color(it) } ?: fallback
+    }
+
+    val size: MutableState<ComputedKeyboardSize?> = mutableStateOf(null)
+    private fun calculateSize(): ComputedKeyboardSize? = sizingCalculator.calculate(
+        getPrimaryLayoutOverride(currentInputEditorInfo) ?: latinIMELegacy.mKeyboardSwitcher.keyboard?.mId?.mKeyboardLayoutSetName ?: "qwerty",
+        Settings.getInstance().current
+    )
+
+    private var drawableProvider: DynamicThemeProvider? = null
+
+    private var settingsRefreshRequired = false
+    private fun recreateKeyboard() {
+        latinIMELegacy.updateTheme()
+
+        if(settingsRefreshRequired) {
+            latinIMELegacy.mKeyboardSwitcher.loadKeyboard(
+                currentInputEditorInfo ?: return,
+                latinIMELegacy.mSettings.current,
+                latinIMELegacy.currentAutoCapsState
+            )
+        } else {
+            latinIMELegacy.mKeyboardSwitcher.mState.onLoadKeyboard(
+                currentInputEditorInfo ?: return,
+                latinIMELegacy.currentAutoCapsState,
+                latinIMELegacy.mKeyboardSwitcher.keyboard?.mId?.mKeyboardLayoutSetName,
+                null
+            )
+        }
+
+        settingsRefreshRequired = false
+    }
+
+    private var isNavigationBarVisible = false
+    fun updateNavigationBarVisibility(visible: Boolean? = null) {
+        if(visible != null) isNavigationBarVisible = visible
+
+        if(SupportsNavbarExtension) {
+            val isFloating = size.value is FloatingKeyboardSize
+
+            val color = (colorScheme.navigationBarColor ?: colorScheme.keyboardSurface)
+
+            val colorToUse = when {
+                isFloating -> Color.BLACK
+                else -> (colorScheme.navigationBarColorForTransparency ?: color).toArgb()
+            } and 0x00FFFFFF
+
+            window.window?.let { window ->
+                if(UseTransparentNavbar) {
+                    applyWindowColors(window, colorToUse, statusBar = false)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        window.setNavigationBarContrastEnforced(isFloating)
+                    }
+
+                    WindowCompat.setDecorFitsSystemWindows(window, false)
+                } else {
+                    applyWindowColors(window, color.toArgb(), statusBar = false)
+                }
+            }
+        } else {
+            val color = colorScheme.navigationBarColor?.toArgb() ?: drawableProvider?.keyboardColor
+
+            window.window?.let { window ->
+                if(color == null || !isNavigationBarVisible) {
+                    applyWindowColors(window, Color.TRANSPARENT, statusBar = false)
+                } else {
+                    applyWindowColors(window, color, statusBar = false)
+                }
+            }
+        }
+    }
+
+    private fun updateDrawableProvider(colorScheme: KeyboardColorScheme) {
+        activeColorScheme.value = colorScheme
+        drawableProvider = BasicThemeProvider(this, colorScheme)
+
+        updateNavigationBarVisibility()
+        uixManager.onColorSchemeChanged()
+    }
+
+    override fun getDrawableProvider(): DynamicThemeProvider {
+        return drawableProvider ?: BasicThemeProvider(this, colorScheme).let {
+            drawableProvider = it
+            it
+        }
+    }
+
+    private fun updateColorsIfDynamicChanged() {
+        if(activeThemeOption?.dynamic == true) {
+            val currColors = colorScheme
+            val nextColors = activeThemeOption!!.obtainColors(this)
+
+            if(currColors.differsFrom(nextColors)) {
+                updateDrawableProvider(nextColors)
+                recreateKeyboard()
+                return
+            }
+        }
+
+        // TODO: Verify this actually fixes anything
+        if(drawableProvider?.displayDpi != resources.displayMetrics.densityDpi) {
+            updateDrawableProvider(colorScheme)
+            recreateKeyboard()
+            return
+        }
+    }
+
+    private fun onSizeMaybeUpdated() {
+        if(sizingCalculator.didMaybeChange(size.value)) {
+            onSizeUpdated()
+        }
+    }
+
+    fun onSizeUpdated() {
+        val newSize = calculateSize() ?: return
+        val shouldInvalidateKeyboard = size.value?.let { oldSize ->
+            when {
+                oldSize is FloatingKeyboardSize && newSize is FloatingKeyboardSize -> {
+                    oldSize.width != newSize.width || oldSize.height != newSize.height
+                }
+                else -> !newSize.dimensionsSameAs(oldSize)
+            }
+        } ?: true
+
+        size.value = newSize
+
+        if(shouldInvalidateKeyboard) {
+            invalidateKeyboard(true)
+            updateNavigationBarVisibility()
+        }
+    }
+
+    fun invalidateKeyboard(refreshSettings: Boolean = false) {
+        if(destroying) return
+        size.value = calculateSize()
+        updateNavigationBarVisibility()
+        settingsRefreshRequired = settingsRefreshRequired || refreshSettings
+
+        if(!uixManager.isMainKeyboardHidden) {
+            recreateKeyboard()
+        } else {
+            pendingRecreateKeyboard = true
+        }
+    }
+
+    // Called by UixManager when the intention is to subsequently call LegacyKeyboardView with hidden=false
+    // Maybe this can be changed to LaunchedEffect
+    fun onKeyboardShown() {
+        if(pendingRecreateKeyboard) {
+            pendingRecreateKeyboard = false
+            recreateKeyboard()
+        } else {
+            latinIMELegacy.mKeyboardSwitcher?.mainKeyboardView?.invalidateAllKeys()
+        }
+    }
+
+    private var currentSubtype = ""
+
+    val jobs = mutableListOf<Job>()
+    private fun launchJob(task: suspend CoroutineScope.() -> Unit) {
+        jobs.add(lifecycleScope.launch(block = task))
+    }
+
+    private fun stopJobs() {
+        jobs.forEach { it.cancel() }
+        jobs.clear()
+    }
+
+    private var unlockReceiver = UnlockedBroadcastReceiver { onDeviceUnlocked() }
+
+    override fun onCreate() {
+        super.onCreate()
+
+        UserBinaryDictionary.resetUserDictionariesRequiringRecreation()
+
+        CanThrowIfDebug = isDirectBootUnlocked
+
+        JniUtils.loadNativeLibrary()
+
+        LayoutManager.init(this)
+
+        DataStoreHelper.init(this)
+
+        val filter = IntentFilter(Intent.ACTION_USER_UNLOCKED)
+        registerReceiver(unlockReceiver, filter)
+
+        Subtypes.addDefaultSubtypesIfNecessary(this)
+
+        getSettingBlocking(THEME_KEY).let {
+            val themeOption = getThemeOption(this, it).orDefault(this@LatinIME)
+
+            activeThemeOption = themeOption
+            activeColorScheme.value = themeOption.obtainColors(this@LatinIME)
+        }
+
+        imeManager.onCreate()
+        latinIMELegacy.onCreate()
+
+        scheduleUpdateCheckingJob(this)
+        launchJob { uixManager.showUpdateNoticeIfNeeded() }
+
+        launchJob {
+            getSettingFlow(THEME_KEY).collect {
+                val themeOption = getThemeOption(this@LatinIME, it).orDefault(this@LatinIME)
+
+                activeThemeOption = themeOption
+                activeColorScheme.value = themeOption.obtainColors(this@LatinIME)
+
+                updateDrawableProvider(activeColorScheme.value)
+                invalidateKeyboard()
+            }
+        }
+
+        launchJob {
+            combine(
+                getSettingFlow(HiddenKeysSetting),
+                getSettingFlow(KeyBordersSetting),
+                getSettingFlow(KeyHintsSetting)
+            ) { a, b, c -> Triple(a, b, c) }.collect {
+                    drawableProvider?.let { provider ->
+                        if(provider is BasicThemeProvider) {
+                            activeThemeOption?.obtainColors?.let { f ->
+                                updateDrawableProvider(f(this@LatinIME))
+                                invalidateKeyboard()
+                            }
+                        }
+                    }
+                }
+        }
+
+        launchJob {
+            val onNewSubtype: suspend (String) -> Unit = {
+                val activeSubtype = it.ifEmpty {
+                    getSettingBlocking(SubtypesSetting).firstOrNull()
+                }
+
+                if(activeSubtype != null && activeSubtype != currentSubtype) {
+                    withContext(Dispatchers.Main) {
+                        changeSubtype(activeSubtype)
+                    }
+                }
+            }
+
+            onNewSubtype(getSetting(ActiveSubtype))
+
+            dataStore.data.collect {
+                onNewSubtype(it[ActiveSubtype.key] ?: ActiveSubtype.default)
+            }
+        }
+
+        launchJob {
+            getSettingFlow(SubtypesSetting).collect {
+                Subtypes.updateLanguageOnSpaceBarVisibility(this@LatinIME)
+            }
+        }
+
+        launchJob {
+            dataStore.data.collect {
+                CrashLoggingApplication.logPreferences(it)
+            }
+        }
+
+        // Listen to size changes
+        launchJob {
+            val prev: MutableMap<KeyboardSizeSettingKind, String?> =
+                KeyboardSizeSettingKind.entries.associateWith { null }.toMutableMap()
+
+            dataStore.data.collect { data ->
+                prev.keys.toList().forEach {
+                    if(data[KeyboardSettings[it]!!.key] != prev[it]) {
+                        prev[it] = data[KeyboardSettings[it]!!.key]
+                        onSizeUpdated()
+                    }
+                }
+            }
+        }
+
+        uixManager.onCreate()
+
+        Settings.getInstance().settingsChangedListeners.add { oldSettings, newSettings ->
+            val differs = (oldSettings.mActionKeyId != newSettings.mActionKeyId)
+                    || (oldSettings.mShowsActionKey != newSettings.mShowsActionKey)
+
+            if (differs) {
+                invalidateKeyboard(refreshSettings = true)
+            }
+        }
+    }
+
+    fun changeSubtype(subtypeString: String) {
+        if(currentSubtype == subtypeString) return
+        currentSubtype = subtypeString
+
+        val subtype = Subtypes.convertToSubtype(subtypeString)
+        changeInputMethodSubtype(subtype)
+        uixManager.updateLocale(Subtypes.getLocale(subtype))
+    }
+
+    private var destroying = false
+    override fun onDestroy() {
+        destroying = true
+        unregisterReceiver(unlockReceiver)
+        stopJobs()
+        viewModelStore.clear()
+        uixManager.onDestroy()
+        imeManager.onDestroy()
+        Settings.getInstance().settingsChangedListeners.clear()
         latinIMELegacy.onDestroy()
         super.onDestroy()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        Log.w("LatinIME", "Configuration changed")
+        size.value = calculateSize()
+        updateNavigationBarVisibility()
         latinIMELegacy.onConfigurationChanged(newConfig)
         super.onConfigurationChanged(newConfig)
+        uixManager.updateLocaleOnCfgChanged()
     }
 
     override fun onInitializeInterface() {
         latinIMELegacy.onInitializeInterface()
     }
 
-    private var legacyInputView: View? = null
-    private var touchableHeight: Int = 0
+    private var legacyInputView: MutableState<View?> = mutableStateOf(null)
     override fun onCreateInputView(): View {
-        legacyInputView = latinIMELegacy.onCreateInputView()
-        composeView = ComposeView(this).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setParentCompositionContext(null)
+        val composeView = super.onCreateInputView()
 
-            this@LatinIME.setOwners()
-        }
-
-        setContent()
-
+        legacyInputView.value = latinIMELegacy.onCreateInputView()
         latinIMELegacy.setComposeInputView(composeView)
 
-        return composeView!!
-    }
+        uixManager.setContent()
 
-    private fun onActionActivated(action: Action) {
-        // Finish what we are typing so far
-        latinIMELegacy.onFinishInputViewInternal(false)
-
-        if (action.windowImpl != null) {
-            enterActionWindowView(action)
-        } else if (action.simplePressImpl != null) {
-            action.simplePressImpl.invoke(this, persistentStates[action])
-        } else {
-            throw IllegalStateException("An action must have either a window implementation or a simple press implementation")
+        // Due to annoying Android animation nonsense, we may never receive a notification of the
+        // correct insets, a 250ms delay to recheck is the best solution I could come up with
+        window.window?.decorView?.setOnApplyWindowInsetsListener { v, insets ->
+            window.window!!.decorView.post { onSizeUpdated() }
+            window.window!!.decorView.postDelayed({ onSizeMaybeUpdated() }, 250L)
+            v.onApplyWindowInsets(insets)
         }
+
+        return composeView
     }
 
     private var inputViewHeight: Int = -1
-    private var shouldShowSuggestionStrip: Boolean = true
-    private var suggestedWords: SuggestedWords? = null
 
+    fun getInputViewHeight(): Int = inputViewHeight
+    fun getViewHeight(): Int = composeView?.height ?: resources.displayMetrics.heightPixels
+    fun getViewWidth(): Int = composeView?.width ?: resources.displayMetrics.widthPixels
+
+    private var isInputModal = false
+    fun setInputModal(to: Boolean) {
+        isInputModal = to
+    }
+
+    // The keyboard view really doesn't like being detached, so it's always
+    // shown, but resized to 0 if an action window is open
     @Composable
-    private fun LegacyKeyboardView(hidden: Boolean) {
+    internal fun LegacyKeyboardView(modifier: Modifier, hidden: Boolean) {
         val modifier = if(hidden) {
-            Modifier.clipToBounds().size(0.dp)
+            modifier
+                .clipToBounds()
+                .size(0.dp)
         } else {
-            Modifier.onSizeChanged {
+            modifier.onSizeChanged {
                 inputViewHeight = it.height
             }
-        }
+        }.safeKeyboardPadding()
+
+        val legacyInputView = legacyInputView.value
         key(legacyInputView) {
             AndroidView(factory = {
-                legacyInputView!!
-            }, update = { }, modifier = modifier)
-        }
-    }
-
-    @Composable
-    private fun MainKeyboardViewWithActionBar() {
-        Column {
-            // Don't show suggested words when it's not meant to be shown
-            val suggestedWordsOrNull = if(shouldShowSuggestionStrip) {
-                suggestedWords
-            } else {
-                null
-            }
-
-            ActionBar(
-                suggestedWordsOrNull,
-                latinIMELegacy,
-                inlineSuggestions = inlineSuggestions,
-                onActionActivated = { onActionActivated(it) }
-            )
-        }
-    }
-
-    private fun enterActionWindowView(action: Action) {
-        assert(action.windowImpl != null)
-
-        latinIMELegacy.mKeyboardSwitcher.saveKeyboardState()
-
-        currWindowAction = action
-
-        if (persistentStates[action] == null) {
-            persistentStates[action] = action.persistentState?.let { it(this) }
-        }
-
-        currWindowActionWindow = action.windowImpl?.let { it(this, persistentStates[action]) }
-
-        setContent()
-    }
-
-    private fun returnBackToMainKeyboardViewFromAction() {
-        if(currWindowActionWindow == null) return
-
-        currWindowActionWindow!!.close()
-
-        currWindowAction = null
-        currWindowActionWindow = null
-
-        if(hasThemeChanged) {
-            hasThemeChanged = false
-            recreateKeyboard()
-        }
-
-        setContent()
-    }
-
-    @Composable
-    private fun ActionViewWithHeader(windowImpl: ActionWindow) {
-        Column {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp), color = MaterialTheme.colorScheme.background
-            )
-            {
-                Row {
-                    IconButton(onClick = {
-                        returnBackToMainKeyboardViewFromAction()
-                    }) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.arrow_left),
-                            contentDescription = "Back"
-                        )
-                    }
-
-                    Text(
-                        windowImpl.windowName(),
-                        style = Typography.titleMedium,
-                        modifier = Modifier.align(CenterVertically)
-                    )
+                legacyInputView!!.also {
+                    if(it.parent != null) (it.parent as ViewGroup).removeView(it)
                 }
-            }
-
-            Box(modifier = Modifier
-                .fillMaxWidth()
-                .height(with(LocalDensity.current) { inputViewHeight.toDp() })
-            ) {
-                windowImpl.WindowContents()
-            }
-        }
-    }
-
-    private fun setContent() {
-        composeView?.setContent {
-            UixThemeWrapper(activeColorScheme) {
-                Column {
-                    Spacer(modifier = Modifier.weight(1.0f))
-                    Surface(modifier = Modifier.onSizeChanged {
-                        touchableHeight = it.height
-                    }) {
-                        Column {
-                            when {
-                                isActionWindowOpen() -> ActionViewWithHeader(
-                                    currWindowActionWindow!!
-                                )
-
-                                else -> MainKeyboardViewWithActionBar()
-                            }
-
-                            // The keyboard view really doesn't like being detached, so it's always
-                            // shown, but resized to 0 if an action window is open
-                            LegacyKeyboardView(hidden = isActionWindowOpen())
-                        }
-                    }
-                }
-            }
+            }, modifier = modifier, onRelease = {
+                val view = it as InputView
+                view.deallocateMemory()
+                view.removeAllViews()
+            })
         }
     }
 
     // necessary for when KeyboardSwitcher updates the theme
     fun updateLegacyView(newView: View) {
-        legacyInputView = newView
-        setContent()
-
-        if (composeView != null) {
-            latinIMELegacy.setComposeInputView(composeView)
+        legacyInputView.value = newView
+        composeView?.let {
+            latinIMELegacy.setComposeInputView(it)
         }
 
-        latinIMELegacy.setInputView(legacyInputView)
+        latinIMELegacy.setInputView(newView)
     }
 
     override fun setInputView(view: View?) {
         super.setInputView(view)
 
-        if (composeView != null) {
-            latinIMELegacy.setComposeInputView(composeView)
+        composeView?.let {
+            latinIMELegacy.setComposeInputView(it)
         }
 
-        latinIMELegacy.setInputView(legacyInputView)
+        latinIMELegacy.setInputView(legacyInputView.value)
     }
 
     override fun setCandidatesView(view: View?) {
@@ -419,46 +620,47 @@ class LatinIME : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, Save
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         latinIMELegacy.onStartInput(attribute, restarting)
+        uixManager.inputStarted(attribute)
+        //imeManager.onStartInput() // TODO: Is this call needed or not?
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
-        lastEditorInfo = info
-
         super.onStartInputView(info, restarting)
+        onSizeMaybeUpdated()
+        imeManager.onStartInput()
         latinIMELegacy.onStartInputView(info, restarting)
+        lifecycleScope.launch { uixManager.showUpdateNoticeIfNeeded() }
+        updateColorsIfDynamicChanged()
+        uixManager.updateEmojiTranslationsIfNeeded()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         latinIMELegacy.onFinishInputView(finishingInput)
-
-        closeActionWindow()
+        uixManager.onInputFinishing()
+        imeManager.onFinishInput()
     }
 
     override fun onFinishInput() {
         super.onFinishInput()
         latinIMELegacy.onFinishInput()
-
-        closeActionWindow()
+        uixManager.onInputFinishing()
     }
 
-    override fun onCurrentInputMethodSubtypeChanged(newSubtype: InputMethodSubtype?) {
-        super.onCurrentInputMethodSubtypeChanged(newSubtype)
+    private fun changeInputMethodSubtype(newSubtype: InputMethodSubtype?) {
         latinIMELegacy.onCurrentInputMethodSubtypeChanged(newSubtype)
     }
 
     override fun onWindowShown() {
         super.onWindowShown()
         latinIMELegacy.onWindowShown()
-
         updateColorsIfDynamicChanged()
     }
 
     override fun onWindowHidden() {
         super.onWindowHidden()
         latinIMELegacy.onWindowHidden()
-
-        closeActionWindow()
+        uixManager.onInputFinishing()
     }
 
     override fun onUpdateSelection(
@@ -504,38 +706,63 @@ class LatinIME : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, Save
     }
 
     override fun onDisplayCompletions(completions: Array<out CompletionInfo>?) {
-        latinIMELegacy.onDisplayCompletions(completions)
+
+    }
+
+    fun getNavigationBarBottomInset(view: View): Int {
+        val windowInsets: WindowInsetsCompat? = ViewCompat.getRootWindowInsets(view)
+        if (windowInsets != null) {
+            val navBarInsets = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            return navBarInsets.bottom
+        }
+        return 0
     }
 
     override fun onComputeInsets(outInsets: Insets?) {
         // This method may be called before {@link #setInputView(View)}.
-        if (legacyInputView == null || composeView == null) {
+        if (legacyInputView.value == null || composeView == null) {
             return
         }
 
-        val inputHeight: Int = composeView!!.height
-        if (latinIMELegacy.isImeSuppressedByHardwareKeyboard && !legacyInputView!!.isShown) {
-            // If there is a hardware keyboard and a visible software keyboard view has been hidden,
-            // no visual element will be shown on the screen.
-            latinIMELegacy.setInsets(outInsets!!.apply {
-                contentTopInsets = inputHeight
-                visibleTopInsets = inputHeight
-            })
-            return
-        }
-
-        val visibleTopY = inputHeight - touchableHeight
-
-        val touchLeft = 0
-        val touchTop = visibleTopY
-        val touchRight = composeView!!.width
-        val touchBottom = inputHeight
-
+        val viewHeight = composeView!!.height
+        val size = size.value ?: return
         latinIMELegacy.setInsets(outInsets!!.apply {
-            touchableInsets = Insets.TOUCHABLE_INSETS_REGION;
-            touchableRegion.set(touchLeft, touchTop, touchRight, touchBottom);
-            contentTopInsets = visibleTopY
-            visibleTopInsets = visibleTopY
+            when(size) {
+                is FloatingKeyboardSize -> {
+                    val bottomInset = getNavigationBarBottomInset(composeView!!)
+                    val height = uixManager.touchableHeight
+
+                    val left   = uixManager.floatingPosition.x.toInt()
+                    val right  = (uixManager.floatingPosition.x + size.width).roundToInt()
+                    val top    = uixManager.floatingPosition.y.toInt() - uixManager.extraTopTouchHeight
+                    val bottom = (uixManager.floatingPosition.y + height).roundToInt()
+
+                    touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+                    touchableRegion.set(left, top, right, bottom)
+                    contentTopInsets = viewHeight - bottomInset
+                    visibleTopInsets = viewHeight - bottomInset
+                }
+                else -> {
+                    touchableInsets = Insets.TOUCHABLE_INSETS_VISIBLE
+
+                    val touchableHeight = uixManager.touchableHeight
+                    val topInset = if(touchableHeight < 1 || touchableHeight >= viewHeight - 1) {
+                        val actionBarHeight = sizingCalculator.calculateTotalActionBarHeightPx()
+
+                        viewHeight - size.height - actionBarHeight
+                    } else {
+                        viewHeight - touchableHeight
+                    }
+
+                    contentTopInsets = topInset
+                    visibleTopInsets = topInset - uixManager.extraTopTouchHeight
+                }
+            }
+
+            if(isInputModal || latinIMELegacy.mKeyboardSwitcher?.isShowingMoreKeysPanel == true) {
+                touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+                touchableRegion.set(0, 0, composeView!!.width, composeView!!.height)
+            }
         })
     }
 
@@ -547,11 +774,14 @@ class LatinIME : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, Save
     }
 
     override fun onEvaluateInputViewShown(): Boolean {
-        return latinIMELegacy.onEvaluateInputViewShown() || super.onEvaluateInputViewShown()
+        return latinIMELegacy.onEvaluateInputViewShown()
+                || super.onEvaluateInputViewShown()
+                || !getSetting(HideKeyboardWhenHardKeyboardConnected)
     }
 
     override fun onEvaluateFullscreenMode(): Boolean {
-        return latinIMELegacy.onEvaluateFullscreenMode(super.onEvaluateFullscreenMode())
+        // TODO: Revisit fullscreen mode
+        return false //latinIMELegacy.onEvaluateFullscreenMode(super.onEvaluateFullscreenMode())
     }
 
     override fun updateFullscreenMode() {
@@ -568,134 +798,167 @@ class LatinIME : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, Save
     }
 
     override fun updateVisibility(shouldShowSuggestionsStrip: Boolean, fullscreenMode: Boolean) {
-        this.shouldShowSuggestionStrip = shouldShowSuggestionsStrip
-        setContent()
+        uixManager.updateVisibility(shouldShowSuggestionsStrip, fullscreenMode)
     }
 
-    override fun setSuggestions(suggestedWords: SuggestedWords?, rtlSubtype: Boolean) {
-        this.suggestedWords = suggestedWords
-        setContent()
-    }
+    override fun setSuggestions(
+        suggestedWords: SuggestedWords,
+        rtlSubtype: Boolean,
+        cfg: ExpandableSuggestionBarConfiguration
+    ) {
+        uixManager.setSuggestions(suggestedWords, rtlSubtype, cfg)
 
-    override fun maybeShowImportantNoticeTitle(): Boolean {
-        return false
-    }
-
-    private fun cleanUpPersistentStates() {
-        println("Cleaning up persistent states")
-        for((key, value) in persistentStates.entries) {
-            if(currWindowAction != key) {
-                lifecycleScope.launch { value?.cleanUp() }
-            }
-        }
+        // Cache the auto-correction in accessibility code so we can speak it if the user
+        // touches a key that will insert it.
+        AccessibilityUtils.getInstance().setAutoCorrection(suggestedWords)
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        cleanUpPersistentStates()
+        uixManager.cleanUpPersistentStates()
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        cleanUpPersistentStates()
-    }
-
-    override fun getContext(): Context {
-        return this
-    }
-
-    override fun getLifecycleScope(): LifecycleCoroutineScope {
-        return lifecycleScope
-    }
-
-    override fun triggerContentUpdate() {
-        setContent()
-    }
-
-    private class LatinIMEActionInputTransaction(
-        private val latinIME: LatinIME,
-        shouldApplySpace: Boolean
-    ): ActionInputTransaction {
-        private val isSpaceNecessary: Boolean
-        init {
-            val priorText = latinIME.latinIMELegacy.mInputLogic.mConnection.getTextBeforeCursor(1, 0)
-            isSpaceNecessary = shouldApplySpace && !priorText.isNullOrEmpty() && !priorText.last().isWhitespace()
-        }
-
-        private fun transformText(text: String): String {
-            return if(isSpaceNecessary) { " $text" } else { text }
-        }
-
-        override fun updatePartial(text: String) {
-            latinIME.latinIMELegacy.mInputLogic.mConnection.setComposingText(
-                transformText(text),
-                1
-            )
-        }
-
-        override fun commit(text: String) {
-            latinIME.latinIMELegacy.mInputLogic.mConnection.commitText(
-                transformText(text),
-                1
-            )
-        }
-
-        override fun cancel() {
-            // TODO: Do we want to leave the composing text as-is, or delete it?
-            latinIME.latinIMELegacy.mInputLogic.mConnection.finishComposingText()
-        }
-    }
-
-    override fun createInputTransaction(applySpaceIfNeeded: Boolean): ActionInputTransaction {
-        return LatinIMEActionInputTransaction(this, applySpaceIfNeeded)
-    }
-
-    override fun typeText(v: String) {
-        latinIMELegacy.mInputLogic.mConnection.commitText(v, 1)
-    }
-
-    override fun closeActionWindow() {
-        if(currWindowActionWindow == null) return
-        returnBackToMainKeyboardViewFromAction()
-    }
-
-    override fun triggerSystemVoiceInput() {
-        latinIMELegacy.onCodeInput(
-            Constants.CODE_SHORTCUT,
-            Constants.SUGGESTION_STRIP_COORDINATE,
-            Constants.SUGGESTION_STRIP_COORDINATE,
-            false
-        );
-    }
-
-    private var hasThemeChanged: Boolean = false
-    override fun updateTheme(newTheme: ThemeOption) {
-        assert(newTheme.available(this))
-
-        if (activeThemeOption != newTheme) {
-            activeThemeOption = newTheme
-            updateDrawableProvider(newTheme.obtainColors(this))
-            deferSetSetting(THEME_KEY, newTheme.key)
-
-            hasThemeChanged = true
-            if(!isActionWindowOpen()) {
-                recreateKeyboard()
-            }
-        }
+        uixManager.cleanUpPersistentStates()
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest {
-        return createInlineSuggestionsRequest(this, this.activeColorScheme)
+    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
+        return createInlineSuggestionsRequest(this, colorScheme)
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
-        inlineSuggestions = response.inlineSuggestions.map {
-            inflateInlineSuggestion(it)
-        }
-        setContent()
-
-        return true
+        return uixManager.onInlineSuggestionsResponse(response)
     }
+
+    fun requestForgetWord(suggestedWordInfo: SuggestedWordInfo) {
+        uixManager.requestForgetWord(suggestedWordInfo)
+    }
+
+    fun blacklistWord(suggestedWordInfo: SuggestedWordInfo?) = lifecycleScope.launch {
+        val word = suggestedWordInfo?.mWord
+        if(word != null) {
+            SuggestionBlacklist.addToBlacklistSetting(this@LatinIME, word)
+
+            val settings = Settings.getInstance().current
+            imeManager.getActiveIME(settings).let { ime ->
+                if (ime is WordLearner) {
+                    SuggestionBlacklist.getCapitalVariants(word, settings.mLocale).forEach {
+                        ime.removeFromHistory(
+                            it,
+                            NgramContext.EMPTY_PREV_WORDS_INFO,
+                            -1,
+                            Constants.NOT_A_CODE
+                        )
+                    }
+                }
+
+                withContext(Dispatchers.Main) {
+                    ime.requestSuggestionRefresh()
+                }
+            }
+        }
+    }
+
+    fun rememberEmojiSuggestion(suggestion: SuggestedWordInfo) {
+        if(suggestion.mKindAndFlags == SuggestedWordInfo.KIND_EMOJI_SUGGESTION) {
+            lifecycleScope.launch {
+                withContext(Dispatchers.Default) {
+                    useEmoji(suggestion.mWord)
+                }
+            }
+        }
+    }
+
+    private var overrideInputConnection: InputConnection? = null
+    private var overrideEditorInfo: EditorInfo? = null
+    fun overrideInputConnection(to: InputConnection?, editorInfo: EditorInfo?) {
+        if(to == this.overrideInputConnection && editorInfo == overrideEditorInfo) return
+
+        imeManager.onFinishInput()
+        this.overrideInputConnection = to
+        this.overrideEditorInfo = editorInfo
+
+        latinIMELegacy.loadSettings()
+
+        imeManager.onStartInput()
+
+        val currentIC = currentInputConnection
+        currentIC?.requestCursorUpdates(InputConnection.CURSOR_UPDATE_IMMEDIATE)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            super.getCurrentInputConnection()?.setImeConsumesInput(to != null)
+        }
+    }
+
+    val isInputConnectionOverridden
+        get() = overrideInputConnection != null
+
+    val inputConnectionOverridenWithSuggestions
+        get() = isInputConnectionOverridden && overrideEditorInfo?.let {
+            !it.privateImeOptions.contains("org.futo.inputmethod.latin.NoSuggestions=1")
+        } ?: false
+
+    override fun getCurrentInputConnection(): InputConnection? {
+        return overrideInputConnection ?: super.getCurrentInputConnection()
+    }
+
+    override fun getCurrentInputEditorInfo(): EditorInfo? {
+        return overrideEditorInfo ?: super.getCurrentInputEditorInfo()
+    }
+
+    fun getBaseInputConnection(): InputConnection? {
+        return super.getCurrentInputConnection()
+    }
+
+    fun getBaseInputEditorInfo(): EditorInfo? {
+        return super.getCurrentInputEditorInfo()
+    }
+
+    private fun onDeviceUnlocked() {
+        forceUnlockDatastore(this)
+
+        Log.i("LatinIME", "Device has been unlocked, reloading settings")
+
+        // Every place that called getDefaultSharedPreferences now needs to be refreshed or call it again
+        UserBinaryDictionary.resetUserDictionariesRequiringRecreation()
+
+        // Mainly Settings singleton needs to be refreshed
+        Settings.init(applicationContext)
+        Settings.getInstance().onSharedPreferenceChanged(null /* unused */, "")
+        latinIMELegacy.loadSettings()
+        recreateKeyboard()
+
+        imeManager.onDeviceUnlocked()
+
+        uixManager.onPersistentStatesUnlocked()
+
+        CanThrowIfDebug = true
+
+        // TODO: Spell checker service
+    }
+
+    /// Switch to voice IME or to internal one if it's no longer present.
+    fun trySwitchToShortcutIMEorInternal() {
+        if(!latinIMELegacy.mRichImm.switchToShortcutIme(this)) {
+            uixManager.activateInternalVoiceIME()
+        }
+    }
+
+    override val foldState: FoldingOptions
+        get() = uixManager.foldingOptions.value
+
+    override val currentSizeState: KeyboardSizeSettingKind
+        get() = when {
+            (foldState.feature != null && isFoldableInnerDisplayAllowed()) ->
+                KeyboardSizeSettingKind.FoldableInnerDisplay
+
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE ->
+                KeyboardSizeSettingKind.Landscape
+
+            else ->
+                KeyboardSizeSettingKind.Portrait
+        }
 }

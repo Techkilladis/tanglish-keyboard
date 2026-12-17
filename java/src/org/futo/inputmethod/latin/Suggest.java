@@ -17,6 +17,7 @@
 package org.futo.inputmethod.latin;
 
 import android.text.TextUtils;
+import android.util.Log;
 
 import static org.futo.inputmethod.latin.define.DecoderSpecificConstants.SHOULD_AUTO_CORRECT_USING_NON_WHITE_LISTED_SUGGESTION;
 import static org.futo.inputmethod.latin.define.DecoderSpecificConstants.SHOULD_REMOVE_PREVIOUSLY_REJECTED_SUGGESTION;
@@ -33,7 +34,9 @@ import org.futo.inputmethod.latin.utils.SuggestionResults;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 import javax.annotation.Nonnull;
 
@@ -51,7 +54,7 @@ public final class Suggest {
     public static final int SESSION_ID_GESTURE = 0;
 
     // Close to -2**31
-    private static final int SUPPRESS_SUGGEST_THRESHOLD = -2000000000;
+    public static final int SUPPRESS_SUGGEST_THRESHOLD = -2000000000;
 
     private static final boolean DBG = DebugFlags.DEBUG_ENABLED;
     private final DictionaryFacilitator mDictionaryFacilitator;
@@ -124,7 +127,7 @@ public final class Suggest {
                 || 0 != trailingSingleQuotesCount) {
             for (int i = 0; i < suggestionsCount; ++i) {
                 final SuggestedWordInfo wordInfo = suggestionsContainer.get(i);
-                final Locale wordLocale = wordInfo.mSourceDict.mLocale;
+                final Locale wordLocale = (wordInfo.mSourceDict != null) ? wordInfo.mSourceDict.mLocale : null;
                 final SuggestedWordInfo transformedWordInfo = getTransformedSuggestedWordInfo(
                         wordInfo, null == wordLocale ? defaultLocale : wordLocale,
                         shouldMakeSuggestionsAllUpperCase, isOnlyFirstCharCapitalized,
@@ -147,13 +150,20 @@ public final class Suggest {
         return firstSuggestedWordInfo;
     }
 
-    // Retrieves suggestions for non-batch input (typing, recorrection, predictions...)
-    // and calls the callback function with the suggestions.
-    private void getSuggestedWordsForNonBatchInput(final WordComposer wordComposer,
-            final NgramContext ngramContext, final Keyboard keyboard,
-            final SettingsValuesForSuggestion settingsValuesForSuggestion,
-            final int inputStyleIfNotPrediction, final boolean isCorrectionEnabled,
-            final int sequenceNumber, final OnGetSuggestedWordsCallback callback) {
+    public Set<Integer> getValidNextCodePoints(final WordComposer wordComposer) {
+        final ArrayList<Integer> nextCodePoints = mDictionaryFacilitator.getValidNextCodePoints(
+                wordComposer.getComposedDataSnapshot()
+        );
+
+        return new HashSet<>(nextCodePoints);
+    }
+
+    public static SuggestedWords obtainNonBatchedInputSuggestedWords(
+            final WordComposer wordComposer, final int inputStyleIfNotPrediction,
+            final boolean isCorrectionEnabled, final int sequenceNumber,
+            final Locale locale, final SuggestionResults suggestionResults,
+            final float autoCorrectionThreshold, final boolean numberRowActive
+    ) {
         final String typedWordString = wordComposer.getTypedWord();
         final int trailingSingleQuotesCount =
                 StringUtils.getTrailingSingleQuotesCount(typedWordString);
@@ -161,10 +171,6 @@ public final class Suggest {
                 ? typedWordString.substring(0, typedWordString.length() - trailingSingleQuotesCount)
                 : typedWordString;
 
-        final SuggestionResults suggestionResults = mDictionaryFacilitator.getSuggestionResults(
-                wordComposer.getComposedDataSnapshot(), ngramContext, keyboard,
-                settingsValuesForSuggestion, SESSION_ID_TYPING, inputStyleIfNotPrediction);
-        final Locale locale = mDictionaryFacilitator.getLocale();
         final ArrayList<SuggestedWordInfo> suggestionsContainer =
                 getTransformedSuggestedWordInfoList(wordComposer, suggestionResults,
                         trailingSingleQuotesCount, locale);
@@ -191,12 +197,15 @@ public final class Suggest {
                 ? null : whitelistedWordInfo.mWord;
         final boolean resultsArePredictions = !wordComposer.isComposingWord();
 
+        // normal dictionary has "i" -> "I" shortcut but some experimental ones don't
+        final boolean consideredWordIsLongEnough = (consideredWord.length() > 1) ||
+                (consideredWord.equalsIgnoreCase("i") && locale.getLanguage().equals("en"));
+
         // We allow auto-correction if whitelisting is not required or the word is whitelisted,
         // or if the word had more than one char and was not suggested.
         final boolean allowsToBeAutoCorrected =
                 (SHOULD_AUTO_CORRECT_USING_NON_WHITE_LISTED_SUGGESTION || whitelistedWord != null)
-                || (consideredWord.length() > 1 && (sourceDictionaryOfRemovedWord == null));
-
+                || (consideredWordIsLongEnough && (sourceDictionaryOfRemovedWord == null));
         final boolean hasAutoCorrection;
         // If correction is not enabled, we never auto-correct. This is for example for when
         // the setting "Auto-correction" is "off": we still suggest, but we don't auto-correct.
@@ -208,14 +217,30 @@ public final class Suggest {
                 // If we don't have suggestion results, we can't evaluate the first suggestion
                 // for auto-correction
                 || suggestionResults.isEmpty()
+                // If the word has dashes, we never auto-correct because it had to have been
+                // typed with a lot of care
+                || wordComposer.hasDashes()
                 // If the word has digits, we never auto-correct because it's likely the word
-                // was type with a lot of care
-                || wordComposer.hasDigits()
+                // was type with a lot of care, unless number row is active
+                || (wordComposer.hasDigits() && !numberRowActive)
+                // If the word is entirely digits, never autocorrect regardless of number row
+                // being active or not
+                || wordComposer.isEntirelyDigits()
+                // If it's an ordinal (1st, 2nd, 3rd), do not autocorrect
+                //|| wordComposer.isOrdinal(locale)
+                // If it starts with a digit, do not autocorrect
+                || wordComposer.startsWithDigit()
+                // If it's attached to a non word, do not autocorrect
+                || wordComposer.isAttachedToNonWord()
                 // If the word is mostly caps, we never auto-correct because this is almost
                 // certainly intentional (and careful input)
                 || wordComposer.isMostlyCaps()
                 // We never auto-correct when suggestions are resumed because it would be unexpected
                 || wordComposer.isResumed()
+                // If the user just rejected a swipe input, it's likely they're typing a word that
+                // isn't in the dictionary because swiping isn't working, so skip autocorrect for
+                // this case.
+                || wordComposer.getRejectedBatchModeSuggestion() != null
                 // If we don't have a main dictionary, we never want to auto-correct. The reason
                 // for this is, the user may have a contact whose name happens to match a valid
                 // word in their language, and it will unexpectedly auto-correct. For example, if
@@ -223,11 +248,13 @@ public final class Suggest {
                 // list, "will" would always auto-correct to "Will" which is unwanted. Hence, no
                 // main dict => no auto-correct. Also, it would probably get obnoxious quickly.
                 // TODO: now that we have personalization, we may want to re-evaluate this decision
-                || !mDictionaryFacilitator.hasAtLeastOneInitializedMainDictionary()
+                //|| !mDictionaryFacilitator.hasAtLeastOneInitializedMainDictionary()
                 // If the first suggestion is a shortcut we never auto-correct to it, regardless
                 // of how strong it is (allowlist entries are not KIND_SHORTCUT but KIND_WHITELIST).
                 // TODO: we may want to have shortcut-only entries auto-correct in the future.
-                || suggestionResults.first().isKindOf(SuggestedWordInfo.KIND_SHORTCUT)) {
+                || suggestionResults.first().isKindOf(SuggestedWordInfo.KIND_SHORTCUT)
+                // Don't do it if it looks like a URL (or email address)
+                || StringUtils.lastPartLooksLikeURL(typedWordString)) {
             hasAutoCorrection = false;
         } else {
             final SuggestedWordInfo firstSuggestion = suggestionResults.first();
@@ -235,7 +262,7 @@ public final class Suggest {
                     && firstOcurrenceOfTypedWordInSuggestions != 0) {
                 hasAutoCorrection = true;
             } else if (!AutoCorrectionUtils.suggestionExceedsThreshold(
-                    firstSuggestion, consideredWord, mAutoCorrectionThreshold)) {
+                    firstSuggestion, consideredWord, autoCorrectionThreshold)) {
                 // Score is too low for autocorrect
                 hasAutoCorrection = false;
             } else {
@@ -277,11 +304,43 @@ public final class Suggest {
 
         final boolean isTypedWordValid = firstOcurrenceOfTypedWordInSuggestions > -1
                 || (!resultsArePredictions && !allowsToBeAutoCorrected);
-        callback.onGetSuggestedWords(new SuggestedWords(suggestionsList,
+        return new SuggestedWords(suggestionsList,
                 suggestionResults.mRawSuggestions, typedWordInfo,
                 isTypedWordValid,
                 hasAutoCorrection /* willAutoCorrect */,
-                false /* isObsoleteSuggestions */, inputStyle, sequenceNumber));
+                false /* isObsoleteSuggestions */, inputStyle, sequenceNumber);
+    }
+
+    // Returns whether the provided codepoint should trigger an autocorrection
+    public static boolean shouldCodePointAutocorrect(final int codePoint) {
+        // Dash will never autocorrect because the autocorrect currently doesn't take the dash
+        // suffix into account, this leads to it miscorrecting prefixes like "un-" to "in-"
+        // because in most cases, "un" is a typo of "in"
+        return codePoint != '-' &&
+                // Email addresses should not be corrected
+                codePoint != '@' &&
+                // Code, etc
+                codePoint != '`' && codePoint != '_';
+    }
+
+
+    // Retrieves suggestions for non-batch input (typing, recorrection, predictions...)
+    // and calls the callback function with the suggestions.
+    private void getSuggestedWordsForNonBatchInput(final WordComposer wordComposer,
+            final NgramContext ngramContext, final Keyboard keyboard,
+            final SettingsValuesForSuggestion settingsValuesForSuggestion,
+            final int inputStyleIfNotPrediction, final boolean isCorrectionEnabled,
+            final int sequenceNumber, final OnGetSuggestedWordsCallback callback) {
+        final SuggestionResults suggestionResults = mDictionaryFacilitator.getSuggestionResults(
+                wordComposer.getComposedDataSnapshot(), ngramContext, keyboard,
+                settingsValuesForSuggestion, SESSION_ID_TYPING, inputStyleIfNotPrediction);
+        final Locale locale = mDictionaryFacilitator.getPrimaryLocale();
+
+        callback.onGetSuggestedWords(
+            obtainNonBatchedInputSuggestedWords(wordComposer, inputStyleIfNotPrediction,
+                isCorrectionEnabled, sequenceNumber, locale, suggestionResults, mAutoCorrectionThreshold,
+                    keyboard.mId.mNumberRow)
+        );
     }
 
     // Retrieves suggestions for the batch input
@@ -295,7 +354,7 @@ public final class Suggest {
                 wordComposer.getComposedDataSnapshot(), ngramContext, keyboard,
                 settingsValuesForSuggestion, SESSION_ID_GESTURE, inputStyle);
         // For transforming words that don't come from a dictionary, because it's our best bet
-        final Locale locale = mDictionaryFacilitator.getLocale();
+        final Locale locale = mDictionaryFacilitator.getPrimaryLocale();
         final ArrayList<SuggestedWordInfo> suggestionsContainer =
                 new ArrayList<>(suggestionResults);
         final int suggestionsCount = suggestionsContainer.size();
@@ -304,7 +363,7 @@ public final class Suggest {
         if (isFirstCharCapitalized || isAllUpperCase) {
             for (int i = 0; i < suggestionsCount; ++i) {
                 final SuggestedWordInfo wordInfo = suggestionsContainer.get(i);
-                final Locale wordlocale = wordInfo.mSourceDict.mLocale;
+                final Locale wordlocale = (wordInfo.mSourceDict != null) ? wordInfo.mSourceDict.mLocale : null;
                 final SuggestedWordInfo transformedWordInfo = getTransformedSuggestedWordInfo(
                         wordInfo, null == wordlocale ? locale : wordlocale, isAllUpperCase,
                         isFirstCharCapitalized, 0 /* trailingSingleQuotesCount */);
@@ -317,6 +376,7 @@ public final class Suggest {
                 && TextUtils.equals(suggestionsContainer.get(0).mWord,
                    wordComposer.getRejectedBatchModeSuggestion())) {
             final SuggestedWordInfo rejected = suggestionsContainer.remove(0);
+            Log.i(TAG, "Swipe: Swapping top candidate [ " + rejected.mWord + " ] as it was previously rejected by user");
             suggestionsContainer.add(1, rejected);
         }
         SuggestedWordInfo.removeDups(null /* typedWord */, suggestionsContainer);
@@ -362,7 +422,7 @@ public final class Suggest {
             if (normalizedScore > 0) {
                 scoreInfoString = String.format(
                         Locale.ROOT, "%d (%4.2f), %s", cur.mScore, normalizedScore,
-                        cur.mSourceDict.mDictType);
+                         cur.mSourceDict == null ? "null" : cur.mSourceDict.mDictType);
             } else {
                 scoreInfoString = Integer.toString(cur.mScore);
             }
@@ -393,7 +453,7 @@ public final class Suggest {
      * @return whether it's fine to auto-correct to this.
      */
     private static boolean isAllowedByAutoCorrectionWithSpaceFilter(final SuggestedWordInfo info) {
-        final Locale locale = info.mSourceDict.mLocale;
+        final Locale locale = (info.mSourceDict != null) ? info.mSourceDict.mLocale : null;
         if (null == locale) {
             return true;
         }
@@ -426,9 +486,14 @@ public final class Suggest {
         for (int i = quotesToAppend - 1; i >= 0; --i) {
             sb.appendCodePoint(Constants.CODE_SINGLE_QUOTE);
         }
-        return new SuggestedWordInfo(sb.toString(), wordInfo.mPrevWordsContext,
+        SuggestedWordInfo result = new SuggestedWordInfo(sb.toString(), wordInfo.mPrevWordsContext,
                 wordInfo.mScore, wordInfo.mKindAndFlags,
                 wordInfo.mSourceDict, wordInfo.mIndexOfTouchPointOfSecondWord,
                 wordInfo.mAutoCommitFirstWordConfidence);
+
+        result.mOriginatesFromTransformerLM = wordInfo.mOriginatesFromTransformerLM;
+        result.mOriginatesFromSwipeModel    = wordInfo.mOriginatesFromSwipeModel;
+
+        return result;
     }
 }

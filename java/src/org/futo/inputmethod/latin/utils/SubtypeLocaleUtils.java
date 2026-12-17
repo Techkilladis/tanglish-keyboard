@@ -26,7 +26,10 @@ import android.os.Build;
 import android.util.Log;
 import android.view.inputmethod.InputMethodSubtype;
 
+import org.futo.inputmethod.latin.BuildConfig;
 import org.futo.inputmethod.latin.R;
+import org.futo.inputmethod.latin.Subtypes;
+import org.futo.inputmethod.latin.SubtypesKt;
 import org.futo.inputmethod.latin.common.LocaleUtils;
 import org.futo.inputmethod.latin.common.StringUtils;
 
@@ -43,8 +46,7 @@ import javax.annotation.Nullable;
 public final class SubtypeLocaleUtils {
     static final String TAG = SubtypeLocaleUtils.class.getSimpleName();
 
-    // This reference class {@link R} must be located in the same package as LatinIME.java.
-    private static final String RESOURCE_PACKAGE_NAME = R.class.getPackage().getName();
+    private static final String RESOURCE_PACKAGE_NAME = BuildConfig.APPLICATION_ID;
 
     // Special language code to represent "no language".
     public static final String NO_LANGUAGE = "zz";
@@ -149,8 +151,12 @@ public final class SubtypeLocaleUtils {
         }
     }
 
+    private static String normalizeLocaleString(final String localeString) {
+        return localeString.replace("#", "");
+    }
+
     public static boolean isExceptionalLocale(final String localeString) {
-        return sExceptionalLocaleToNameIdsMap.containsKey(localeString);
+        return sExceptionalLocaleToNameIdsMap.containsKey(normalizeLocaleString(localeString));
     }
 
     private static final String getNoLanguageLayoutKey(final String keyboardLayoutName) {
@@ -160,7 +166,7 @@ public final class SubtypeLocaleUtils {
     public static int getSubtypeNameId(final String localeString, final String keyboardLayoutName) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN
                 && isExceptionalLocale(localeString)) {
-            return sExceptionalLocaleToWithLayoutNameIdsMap.get(localeString);
+            return sExceptionalLocaleToWithLayoutNameIdsMap.get(normalizeLocaleString(localeString));
         }
         final String key = NO_LANGUAGE.equals(localeString)
                 ? getNoLanguageLayoutKey(keyboardLayoutName)
@@ -174,7 +180,7 @@ public final class SubtypeLocaleUtils {
         if (NO_LANGUAGE.equals(localeString)) {
             return sResources.getConfiguration().locale;
         }
-        if (sExceptionalLocaleDisplayedInRootLocale.containsKey(localeString)) {
+        if (sExceptionalLocaleDisplayedInRootLocale.containsKey(normalizeLocaleString(localeString))) {
             return Locale.ROOT;
         }
         return LocaleUtils.constructLocaleFromString(localeString);
@@ -205,7 +211,7 @@ public final class SubtypeLocaleUtils {
     }
 
     @Nonnull
-    private static String getSubtypeLocaleDisplayNameInternal(@Nonnull final String localeString,
+    public static String getSubtypeLocaleDisplayNameInternal(@Nonnull final String localeString,
             @Nonnull final Locale displayLocale) {
         if (NO_LANGUAGE.equals(localeString)) {
             // No language subtype should be displayed in system locale.
@@ -214,15 +220,12 @@ public final class SubtypeLocaleUtils {
         final Integer exceptionalNameResId;
         if (displayLocale.equals(Locale.ROOT)
                 && sExceptionalLocaleDisplayedInRootLocale.containsKey(localeString)) {
-            exceptionalNameResId = sExceptionalLocaleDisplayedInRootLocale.get(localeString);
-        } else if (sExceptionalLocaleToNameIdsMap.containsKey(localeString)) {
-            exceptionalNameResId = sExceptionalLocaleToNameIdsMap.get(localeString);
-        } else {
-            exceptionalNameResId = null;
-        }
+            exceptionalNameResId = sExceptionalLocaleDisplayedInRootLocale.get(normalizeLocaleString(localeString));
+        } else
+            exceptionalNameResId = sExceptionalLocaleToNameIdsMap.getOrDefault(normalizeLocaleString(localeString), null);
 
         final String displayName;
-        if (exceptionalNameResId != null) {
+        if (exceptionalNameResId != null && exceptionalNameResId != 0) {
             final RunInLocale<String> getExceptionalName = new RunInLocale<String>() {
                 @Override
                 protected String job(final Resources res) {
@@ -268,7 +271,17 @@ public final class SubtypeLocaleUtils {
     @Nonnull
     public static String getSubtypeDisplayNameInSystemLocale(
             @Nonnull final InputMethodSubtype subtype) {
+        if(sResources == null) {
+            return Subtypes.INSTANCE.getLocale(subtype).getDisplayName();
+        }
         final Locale displayLocale = sResources.getConfiguration().locale;
+        return getSubtypeDisplayNameInternal(subtype, displayLocale);
+    }
+
+    @Nonnull
+    public static String getSubtypeDisplayName(
+            @Nonnull final InputMethodSubtype subtype,
+            @Nonnull final Locale displayLocale) {
         return getSubtypeDisplayNameInternal(subtype, displayLocale);
     }
 
@@ -286,6 +299,19 @@ public final class SubtypeLocaleUtils {
         final String replacementString = getReplacementString(subtype, displayLocale);
         // TODO: rework this for multi-lingual subtypes
         final int nameResId = subtype.getNameResId();
+
+        if(nameResId == 0) {
+            if(replacementString.isEmpty()) {
+                return StringUtils.capitalizeFirstCodePoint(
+                        Subtypes.INSTANCE.getLocale(subtype).getDisplayName(displayLocale),
+                        displayLocale);
+            } else {
+                return StringUtils.capitalizeFirstCodePoint(
+                        replacementString,
+                        displayLocale);
+            }
+        }
+
         final RunInLocale<String> getSubtypeName = new RunInLocale<String>() {
             @Override
             protected String job(final Resources res) {

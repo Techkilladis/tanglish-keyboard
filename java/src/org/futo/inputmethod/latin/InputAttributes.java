@@ -24,11 +24,17 @@ import android.text.InputType;
 import android.util.Log;
 import android.view.inputmethod.EditorInfo;
 
+import androidx.annotation.Nullable;
+
 import org.futo.inputmethod.latin.common.StringUtils;
 import org.futo.inputmethod.latin.utils.InputTypeUtils;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * Class to hold attributes of the input field.
@@ -39,17 +45,28 @@ public final class InputAttributes {
     final public String mTargetApplicationPackageName;
     final public boolean mInputTypeNoAutoCorrect;
     final public boolean mIsPasswordField;
+    final public boolean mIsNumericalPasswordField;
+    final public boolean mIsEmailField;
     final public boolean mShouldShowSuggestions;
     final public boolean mApplicationSpecifiedCompletionOn;
     final public boolean mShouldInsertSpacesAutomatically;
-    final public boolean mShouldShowVoiceInputKey;
+    final public boolean mIsUriField;
+    final public boolean mIsCodeField;
+    @Nullable
+    final public Locale mLocaleOverride;
+    @Nullable
+    final public String mLayoutOverride;
+
     /**
      * Whether the floating gesture preview should be disabled. If true, this should override the
      * corresponding keyboard settings preference, always suppressing the floating preview text.
      * {@link org.futo.inputmethod.latin.settings.SettingsValues#mGestureFloatingPreviewTextEnabled}
      */
     final public boolean mDisableGestureFloatingPreviewText;
+    final public boolean mSendKeyEventsMode;
     final public boolean mIsGeneralTextInput;
+    final public boolean mIsWebField;
+    final public boolean mNoLearning;
     final private int mInputType;
     final private EditorInfo mEditorInfo;
     final private String mPackageNameForPrivateImeOptions;
@@ -64,6 +81,11 @@ public final class InputAttributes {
         mInputType = inputType;
         mIsPasswordField = InputTypeUtils.isPasswordInputType(inputType)
                 || InputTypeUtils.isVisiblePasswordInputType(inputType);
+        mIsNumericalPasswordField = mIsPasswordField && (inputClass == InputType.TYPE_CLASS_NUMBER);
+        mIsUriField = InputTypeUtils.isUriType(inputType);
+
+        final int codeFieldType = getCodeFieldType(editorInfo);
+        mIsCodeField = codeFieldType != NOT_A_CODE_FIELD;
         if (inputClass != InputType.TYPE_CLASS_TEXT) {
             // If we are not looking at a TYPE_CLASS_TEXT field, the following strange
             // cases may arise, so we do a couple validity checks for them. If it's a
@@ -83,11 +105,17 @@ public final class InputAttributes {
             mInputTypeNoAutoCorrect = false;
             mApplicationSpecifiedCompletionOn = false;
             mShouldInsertSpacesAutomatically = false;
-            mShouldShowVoiceInputKey = false;
             mDisableGestureFloatingPreviewText = false;
             mIsGeneralTextInput = false;
+            mNoLearning = false;
+            mIsEmailField = false;
+            mSendKeyEventsMode = true;
+            mIsWebField = false;
+            mLocaleOverride = null;
+            mLayoutOverride = null;
             return;
         }
+        mSendKeyEventsMode = false;
         // inputClass == InputType.TYPE_CLASS_TEXT
         final int variation = inputType & InputType.TYPE_MASK_VARIATION;
         final boolean flagNoSuggestions =
@@ -99,35 +127,46 @@ public final class InputAttributes {
         final boolean flagAutoComplete =
                 0 != (inputType & InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE);
 
+        final boolean forceNoSuggestionsByPrivateFlag = editorInfo.privateImeOptions != null
+                && editorInfo.privateImeOptions.contains("org.futo.inputmethod.latin.NoSuggestions=1");
+
         // TODO: Have a helper method in InputTypeUtils
         // Make sure that passwords are not displayed in {@link SuggestionStripView}.
         final boolean shouldSuppressSuggestions = mIsPasswordField
-                || InputTypeUtils.isEmailVariation(variation)
-                || InputType.TYPE_TEXT_VARIATION_URI == variation
-                || InputType.TYPE_TEXT_VARIATION_FILTER == variation
-                || flagNoSuggestions
-                || flagAutoComplete;
+                || forceNoSuggestionsByPrivateFlag
+                || codeFieldType == CODE_FIELD_NO_COMPOSITION;
         mShouldShowSuggestions = !shouldSuppressSuggestions;
 
-        mShouldInsertSpacesAutomatically = InputTypeUtils.isAutoSpaceFriendlyType(inputType);
-
-        final boolean noMicrophone = mIsPasswordField
-                || InputTypeUtils.isEmailVariation(variation)
-                || InputType.TYPE_TEXT_VARIATION_URI == variation
-                || hasNoMicrophoneKeyOption();
-        mShouldShowVoiceInputKey = !noMicrophone;
+        mShouldInsertSpacesAutomatically = InputTypeUtils.isAutoSpaceFriendlyType(inputType)
+            && !mIsCodeField;
 
         mDisableGestureFloatingPreviewText = InputAttributes.inPrivateImeOptions(
                 mPackageNameForPrivateImeOptions, NO_FLOATING_GESTURE_PREVIEW, editorInfo);
+
+        mIsEmailField = InputTypeUtils.isEmailVariation(variation);
+
+        // TODO: This may need adjustment
+        mInputTypeNoAutoCorrect = shouldSuppressSuggestions
+                //|| (variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT && !flagAutoCorrect)
+                || InputTypeUtils.isEmailVariation(variation)
+                || InputType.TYPE_TEXT_VARIATION_URI == variation
+                || InputType.TYPE_TEXT_VARIATION_FILTER == variation
+                || (flagNoSuggestions && !flagAutoCorrect && variation != InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT)
+                || mIsCodeField;
+
+        // TODO: Firefox-based browsers don't set it to WEB_EDIT_TEXT
+        // Currently only checking against Firefox package name
+        mIsWebField = (variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT)
+                || Objects.equals(editorInfo.packageName, "org.mozilla.firefox");
 
         // If it's a browser edit field and auto correct is not ON explicitly, then
         // disable auto correction, but keep suggestions on.
         // If NO_SUGGESTIONS is set, don't do prediction.
         // If it's not multiline and the autoCorrect flag is not set, then don't correct
-        mInputTypeNoAutoCorrect =
-                (variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT && !flagAutoCorrect)
-                || flagNoSuggestions
-                || (!flagAutoCorrect && !flagMultiLine);
+        //mInputTypeNoAutoCorrect =
+        //        (variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT && !flagAutoCorrect)
+        //        || flagNoSuggestions
+        //        || (!flagAutoCorrect && !flagMultiLine);
 
         mApplicationSpecifiedCompletionOn = flagAutoComplete && isFullscreenMode;
 
@@ -139,6 +178,22 @@ public final class InputAttributes {
                 && InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD != variation
                 && InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS != variation
                 && InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD != variation;
+
+        boolean noLearning = false;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            noLearning = (mEditorInfo.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
+        }
+
+        mNoLearning = noLearning || mIsPasswordField || mIsCodeField;
+
+        final Map<String, String> privateImeOptions = parsePrivateImeOptions(editorInfo);
+        if(privateImeOptions.containsKey("org.futo.inputmethod.latin.ForceLocale")) {
+            mLocaleOverride = Locale.forLanguageTag(Objects.requireNonNull(privateImeOptions.get("org.futo.inputmethod.latin.ForceLocale")));
+        } else {
+            mLocaleOverride = null;
+        }
+
+        mLayoutOverride = privateImeOptions.get("org.futo.inputmethod.latin.ForceLayout");
     }
 
     public boolean isTypeNull() {
@@ -156,6 +211,20 @@ public final class InputAttributes {
         final boolean noMicrophone = InputAttributes.inPrivateImeOptions(
                 mPackageNameForPrivateImeOptions, NO_MICROPHONE, mEditorInfo);
         return noMicrophone || deprecatedNoMicrophone;
+    }
+
+    private static Map<String, String> parsePrivateImeOptions(final EditorInfo editorInfo) {
+        final String privateOptions = editorInfo.privateImeOptions;
+        final Map<String, String> result = new HashMap<>();
+        if(privateOptions == null) return result;
+
+        for(String entry : privateOptions.split(",")) {
+            String[] kv = entry.split("=", 2);
+            if(kv.length != 2) continue;
+
+            result.put(kv[0], kv[1]);
+        }
+        return result;
     }
 
     @SuppressWarnings("unused")
@@ -299,5 +368,32 @@ public final class InputAttributes {
         if (editorInfo == null) return false;
         final String findingKey = (packageName != null) ? packageName + "." + key : key;
         return StringUtils.containsInCommaSplittableText(findingKey, editorInfo.privateImeOptions);
+    }
+
+    static final int NOT_A_CODE_FIELD = 0;
+    static final int CODE_FIELD_WITH_COMPOSITION = 1;
+    static final int CODE_FIELD_NO_COMPOSITION = 2;
+
+    private static int getCodeFieldType(final EditorInfo editorInfo) {
+        if(editorInfo == null || editorInfo.packageName == null) return NOT_A_CODE_FIELD;
+
+        final boolean noAutocorrect =
+                (editorInfo.inputType & InputType.TYPE_TEXT_FLAG_AUTO_CORRECT) == 0;
+        final boolean noSuggestions =
+                (editorInfo.inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0;
+
+        if(editorInfo.packageName.startsWith("com.replit") && noAutocorrect)
+            return CODE_FIELD_WITH_COMPOSITION;
+
+        if(editorInfo.packageName.startsWith("com.termux") && editorInfo.inputType == 0)
+            return CODE_FIELD_NO_COMPOSITION;
+
+        if(editorInfo.packageName.startsWith("sh.haven.app") && editorInfo.inputType == 0)
+            return CODE_FIELD_NO_COMPOSITION;
+
+        if(editorInfo.packageName.startsWith("com.android.virtualization.terminal") && noSuggestions)
+            return CODE_FIELD_NO_COMPOSITION;
+
+        return NOT_A_CODE_FIELD;
     }
 }

@@ -21,19 +21,24 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
-import android.os.Build;
+import android.text.TextUtils;
 import android.util.Log;
+import android.view.View;
 import android.view.inputmethod.EditorInfo;
 
 import org.futo.inputmethod.compat.AppWorkaroundsUtils;
 import org.futo.inputmethod.latin.InputAttributes;
 import org.futo.inputmethod.latin.R;
-import org.futo.inputmethod.latin.RichInputMethodManager;
+import org.futo.inputmethod.latin.Subtypes;
+import org.futo.inputmethod.latin.uix.actions.ActionRegistry;
+import org.futo.inputmethod.latin.uix.actions.RegistryKt;
 import org.futo.inputmethod.latin.utils.AsyncResultHolder;
 import org.futo.inputmethod.latin.utils.ResourceUtils;
+import org.futo.inputmethod.latin.utils.ScriptUtils2;
 import org.futo.inputmethod.latin.utils.TargetPackageInfoGetterTask;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 import javax.annotation.Nonnull;
@@ -55,12 +60,12 @@ public class SettingsValues {
 
     // From resources:
     public final SpacingAndPunctuations mSpacingAndPunctuations;
-    public final int mDelayInMillisecondsToUpdateOldSuggestions;
     public final long mDoubleSpacePeriodTimeout;
     // From configuration:
     public final Locale mLocale;
     public final boolean mHasHardwareKeyboard;
     public final int mDisplayOrientation;
+    public final boolean mIsRTL;
     // From preferences, in the same order as xml/prefs.xml:
     public final boolean mAutoCap;
     public final boolean mVibrateOn;
@@ -68,14 +73,19 @@ public class SettingsValues {
     public final boolean mKeyPreviewPopupOn;
     public final boolean mShowsVoiceInputKey;
     public final boolean mIncludesOtherImesInLanguageSwitchList;
-    public final boolean mShowsLanguageSwitchKey;
+    public final boolean mShowsActionKey;
+    public final int mActionKeyId;
+
     public final boolean mUseContactsDict;
     public final boolean mUsePersonalizedDicts;
     public final boolean mUseDoubleSpacePeriod;
     public final boolean mBlockPotentiallyOffensive;
+    public final boolean mBlockSlurs;
     // Use bigrams to predict the next word when there is no input for it yet
     public final boolean mBigramPredictionEnabled;
+    public final boolean mTransformerPredictionEnabled;
     public final boolean mGestureInputEnabled;
+    public final boolean mGestureInputSensitive;
     public final boolean mGestureTrailEnabled;
     public final boolean mGestureFloatingPreviewTextEnabled;
     public final boolean mSlidingKeyInputPreviewEnabled;
@@ -86,9 +96,24 @@ public class SettingsValues {
     public final boolean mCloudSyncEnabled;
     public final boolean mEnableMetricsLogging;
     public final boolean mShouldShowLxxSuggestionUi;
-    // Use split layout for keyboard.
-    public final boolean mIsSplitKeyboardEnabled;
+    public final boolean mIsNumberRowEnabled;
+    public final boolean mIsNumberRowEnabledByUser;
+    public final boolean mUseLocalNumbers;
+    public final boolean mIsArrowRowEnabled;
+    public final boolean mIsUsingAlternativePeriodKey;
+    public final boolean mUseDictionaryKeyBoosting;
     public final int mScreenMetrics;
+
+    public final boolean mBackspaceDeletesInsertedText;
+    public final boolean mBackspaceUndoesAutocorrect;
+    public final int mSpacebarSwipeMode;
+    public final int mSpacebarHoldMode;
+    public final int mBackspaceMode;
+    public final int mBackspaceModeHold;
+    public final int mNumberRowMode;
+    public final int mAltSpacesMode;
+
+    public final List<Locale> mMultilingualLocales;
 
     // From the input box
     @Nonnull
@@ -102,6 +127,7 @@ public class SettingsValues {
     public final float mAutoCorrectionThreshold;
     public final float mPlausibilityThreshold;
     public final boolean mAutoCorrectionEnabledPerUserSettings;
+    public final boolean mAutoCorrectionEnabledPerTextFieldSettings;
     private final boolean mSuggestionsEnabledPerUserSettings;
     private final AsyncResultHolder<AppWorkaroundsUtils> mAppWorkarounds;
 
@@ -121,11 +147,14 @@ public class SettingsValues {
 
     public SettingsValues(final Context context, final SharedPreferences prefs, final Resources res,
             @Nonnull final InputAttributes inputAttributes) {
-        mLocale = res.getConfiguration().locale;
+        if(inputAttributes.mLocaleOverride != null) {
+            mLocale = inputAttributes.mLocaleOverride;
+        } else {
+            mLocale = res.getConfiguration().locale;
+        }
+        mIsRTL = TextUtils.getLayoutDirectionFromLocale(mLocale) == View.LAYOUT_DIRECTION_RTL;
         // Get the resources
-        mDelayInMillisecondsToUpdateOldSuggestions =
-                res.getInteger(R.integer.config_delay_in_milliseconds_to_update_old_suggestions);
-        mSpacingAndPunctuations = new SpacingAndPunctuations(res);
+        mSpacingAndPunctuations = SpacingAndPunctuations.create(context, res.getConfiguration().locale);
 
         // Store the input attributes
         mInputAttributes = inputAttributes;
@@ -137,29 +166,56 @@ public class SettingsValues {
         mKeyPreviewPopupOn = Settings.readKeyPreviewPopupEnabled(prefs, res);
         mSlidingKeyInputPreviewEnabled = prefs.getBoolean(
                 DebugSettings.PREF_SLIDING_KEY_INPUT_PREVIEW, true);
-        mShowsVoiceInputKey = needsToShowVoiceInputKey(prefs, res)
-                && mInputAttributes.mShouldShowVoiceInputKey
-                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN;
+        mShowsVoiceInputKey = true;
         mIncludesOtherImesInLanguageSwitchList = Settings.ENABLE_SHOW_LANGUAGE_SWITCH_KEY_SETTINGS
                 ? prefs.getBoolean(Settings.PREF_INCLUDE_OTHER_IMES_IN_LANGUAGE_SWITCH_LIST, false)
                 : true /* forcibly */;
-        mShowsLanguageSwitchKey = Settings.ENABLE_SHOW_LANGUAGE_SWITCH_KEY_SETTINGS
-                ? Settings.readShowsLanguageSwitchKey(prefs) : true /* forcibly */;
+        mActionKeyId = ActionRegistry.INSTANCE.actionStringIdToIdx(
+                prefs.getString(
+                        Settings.PREF_ACTION_KEY_ID,
+                        RegistryKt.getDefaultActionKey()
+                ));
+        mShowsActionKey = mActionKeyId != -1;
+        mIsNumberRowEnabledByUser = prefs.getBoolean(Settings.PREF_ENABLE_NUMBER_ROW, false);
+        mIsNumberRowEnabled = mIsNumberRowEnabledByUser
+                || (inputAttributes.mIsPasswordField && !inputAttributes.mIsNumericalPasswordField)
+                || inputAttributes.mIsEmailField;
+        mUseLocalNumbers = !prefs.getBoolean(Settings.PREF_USE_WESTERN_NUMERALS, false);
+        mIsArrowRowEnabled = prefs.getBoolean(Settings.PREF_ENABLE_ARROW_ROW, false);
+        mIsUsingAlternativePeriodKey = prefs.getBoolean(Settings.PREF_ENABLE_ALT_PERIOD_KEY, false) && SettingsValues.altPeriodKeyAllowedForLocale(mLocale);
+        mUseDictionaryKeyBoosting = prefs.getBoolean(Settings.PREF_USE_DICT_KEY_BOOSTING, true);
         mUseContactsDict = prefs.getBoolean(Settings.PREF_KEY_USE_CONTACTS_DICT, true);
         mUsePersonalizedDicts = prefs.getBoolean(Settings.PREF_KEY_USE_PERSONALIZED_DICTS, true);
         mUseDoubleSpacePeriod = prefs.getBoolean(Settings.PREF_KEY_USE_DOUBLE_SPACE_PERIOD, true)
                 && inputAttributes.mIsGeneralTextInput;
         mBlockPotentiallyOffensive = Settings.readBlockPotentiallyOffensive(prefs, res);
+        mBlockSlurs = Settings.readBlockSlurs(prefs, res);
         mAutoCorrectEnabled = Settings.readAutoCorrectEnabled(prefs, res);
         final String autoCorrectionThresholdRawValue = mAutoCorrectEnabled
                 ? res.getString(R.string.auto_correction_threshold_mode_index_modest)
                 : res.getString(R.string.auto_correction_threshold_mode_index_off);
-        mBigramPredictionEnabled = readBigramPredictionEnabled(prefs, res);
+        mTransformerPredictionEnabled = readTransformerPredictionEnabled(prefs, res);
+        mBigramPredictionEnabled = readBigramPredictionEnabled(prefs, res) || mTransformerPredictionEnabled;
         mDoubleSpacePeriodTimeout = res.getInteger(R.integer.config_double_space_period_timeout);
         mHasHardwareKeyboard = Settings.readHasHardwareKeyboard(res.getConfiguration());
         mEnableMetricsLogging = prefs.getBoolean(Settings.PREF_ENABLE_METRICS_LOGGING, true);
-        mIsSplitKeyboardEnabled = prefs.getBoolean(Settings.PREF_ENABLE_SPLIT_KEYBOARD, false);
         mScreenMetrics = Settings.readScreenMetrics(res);
+
+        mBackspaceDeletesInsertedText = prefs.getBoolean(Settings.PREF_BACKSPACE_DELETE_INSERTED_TEXT, true);
+        mBackspaceUndoesAutocorrect = prefs.getBoolean(Settings.PREF_BACKSPACE_UNDO_AUTOCORRECT, true);
+
+        int legacySpacebarMode = prefs.getInt(Settings.PREF_SPACEBAR_MODE_LEGACY, Settings.SPACEBAR_MODE_SWIPE_CURSOR_LEGACY);
+        mSpacebarSwipeMode = prefs.getInt(Settings.PREF_SPACEBAR_SWIPE_MODE,
+                legacySpacebarMode == Settings.SPACEBAR_MODE_SWIPE_LANGUAGE_LEGACY ? Settings.SPACEBAR_MODE_LANGUAGE : Settings.SPACEBAR_MODE_CURSOR);
+        mSpacebarHoldMode = prefs.getInt(Settings.PREF_SPACEBAR_HOLD_MODE,
+                legacySpacebarMode == Settings.SPACEBAR_MODE_SWIPE_CURSOR_LEGACY ? Settings.SPACEBAR_MODE_LANGUAGE : Settings.SPACEBAR_MODE_CURSOR);
+
+        mBackspaceMode = prefs.getInt(Settings.PREF_BACKSPACE_MODE, Settings.BACKSPACE_MODE_CHARACTERS);
+        mBackspaceModeHold = prefs.getInt(Settings.PREF_BACKSPACE_MODE_HOLD, mBackspaceMode);
+        mNumberRowMode = mIsNumberRowEnabledByUser ?
+                prefs.getInt(Settings.PREF_NUMBER_ROW_MODE, Settings.NUMBER_ROW_MODE_DEFAULT)
+                : Settings.NUMBER_ROW_MODE_DEFAULT;
+        mAltSpacesMode = inputAttributes.mIsEmailField ? Settings.SPACES_MODE_NONE : prefs.getInt(Settings.PREF_ALT_SPACES_MODE, Settings.DEFAULT_ALT_SPACES_MODE);
 
         mShouldShowLxxSuggestionUi = Settings.SHOULD_SHOW_LXX_SUGGESTION_UI
                 && prefs.getBoolean(DebugSettings.PREF_SHOULD_SHOW_LXX_SUGGESTION_UI, true);
@@ -176,14 +232,16 @@ public class SettingsValues {
                 autoCorrectionThresholdRawValue);
         mPlausibilityThreshold = Settings.readPlausibilityThreshold(res);
         mGestureInputEnabled = Settings.readGestureInputEnabled(prefs, res);
+        mGestureInputSensitive = prefs.getBoolean(Settings.PREF_GESTURE_INPUT_SENSITIVITY, false);
         mGestureTrailEnabled = prefs.getBoolean(Settings.PREF_GESTURE_PREVIEW_TRAIL, true);
         mCloudSyncEnabled = prefs.getBoolean(LocalSettingsConstants.PREF_ENABLE_CLOUD_SYNC, false);
         mAccount = prefs.getString(LocalSettingsConstants.PREF_ACCOUNT_NAME,
                 null /* default */);
-        mGestureFloatingPreviewTextEnabled = !mInputAttributes.mDisableGestureFloatingPreviewText
+        mGestureFloatingPreviewTextEnabled = false && !mInputAttributes.mDisableGestureFloatingPreviewText
                 && prefs.getBoolean(Settings.PREF_GESTURE_FLOATING_PREVIEW_TEXT, true);
         mAutoCorrectionEnabledPerUserSettings = mAutoCorrectEnabled
                 && !mInputAttributes.mInputTypeNoAutoCorrect;
+        mAutoCorrectionEnabledPerTextFieldSettings = !mInputAttributes.mInputTypeNoAutoCorrect;
         mSuggestionsEnabledPerUserSettings = readSuggestionsEnabled(prefs);
         mIsInternal = Settings.isInternal(prefs);
         mHasCustomKeyPreviewAnimationParams = prefs.getBoolean(
@@ -212,6 +270,9 @@ public class SettingsValues {
         mKeyPreviewDismissEndYScale = Settings.readKeyPreviewAnimationScale(
                 prefs, DebugSettings.PREF_KEY_PREVIEW_DISMISS_END_Y_SCALE,
                 defaultKeyPreviewDismissEndScale);
+
+        mMultilingualLocales = Subtypes.INSTANCE.getMultilingualBucket(context, mLocale);
+
         mDisplayOrientation = res.getConfiguration().orientation;
         mAppWorkarounds = new AsyncResultHolder<>("AppWorkarounds");
         final PackageInfo packageInfo = TargetPackageInfoGetterTask.getCachedPackageInfo(
@@ -246,39 +307,57 @@ public class SettingsValues {
     }
 
     public boolean isWordSeparator(final int code) {
+        if(mInputAttributes.mIsEmailField) {
+            if(code == '.') return false;
+            if(code == '@') return true;
+        }
         return mSpacingAndPunctuations.isWordSeparator(code);
     }
 
     public boolean isWordConnector(final int code) {
+        if(mInputAttributes.mIsEmailField) {
+            if(code == '.') return true;
+            if(code == '@') return false;
+        }
         return mSpacingAndPunctuations.isWordConnector(code);
     }
 
     public boolean isWordCodePoint(final int code) {
+        if(mInputAttributes.mIsEmailField) {
+            if(code == '.') return true;
+            if(code == '@') return false;
+        }
+
+        if(ScriptUtils2.isLetterDefinitelyIncompatibleForLocale(code, mLocale)) return false;
+
+        int type = Character.getType(code);
         return Character.isLetter(code) || isWordConnector(code)
-                || Character.COMBINING_SPACING_MARK == Character.getType(code);
+                || Character.NON_SPACING_MARK == type
+                || Character.ENCLOSING_MARK == type
+                || Character.COMBINING_SPACING_MARK == type
+                // A digit can be a word codepoint because the user may have mistapped a number
+                // instead of a letter, in which case the digit should be considered part of a word.
+                || (Character.isDigit(code) && mIsNumberRowEnabled);
     }
 
     public boolean isUsuallyPrecededBySpace(final int code) {
         return mSpacingAndPunctuations.isUsuallyPrecededBySpace(code);
     }
 
+    public boolean isOptionallyPrecededBySpace(final int code) {
+        return mSpacingAndPunctuations.isOptionallyPrecededBySpace(code);
+    }
+
     public boolean isUsuallyFollowedBySpace(final int code) {
         return mSpacingAndPunctuations.isUsuallyFollowedBySpace(code);
     }
 
-    public boolean shouldInsertSpacesAutomatically() {
-        return mInputAttributes.mShouldInsertSpacesAutomatically;
+    public boolean isUsuallyFollowedBySpaceIffPrecededBySpace(final int code) {
+        return mSpacingAndPunctuations.isUsuallyFollowedBySpaceIffPrecededBySpace(code);
     }
 
-    public boolean isLanguageSwitchKeyEnabled() {
-        if (!mShowsLanguageSwitchKey) {
-            return false;
-        }
-        final RichInputMethodManager imm = RichInputMethodManager.getInstance();
-        if (mIncludesOtherImesInLanguageSwitchList) {
-            return imm.hasMultipleEnabledIMEsOrSubtypes(false /* include aux subtypes */);
-        }
-        return imm.hasMultipleEnabledSubtypesInThisIme(false /* include aux subtypes */);
+    public boolean shouldInsertSpacesAutomatically() {
+        return mInputAttributes.mShouldInsertSpacesAutomatically;
     }
 
     public boolean isSameInputType(final EditorInfo editorInfo) {
@@ -319,6 +398,11 @@ public class SettingsValues {
             final Resources res) {
         return prefs.getBoolean(Settings.PREF_BIGRAM_PREDICTIONS, res.getBoolean(
                 R.bool.config_default_next_word_prediction));
+    }
+
+    private static boolean readTransformerPredictionEnabled(final SharedPreferences prefs,
+            final Resources res) {
+        return prefs.getBoolean(Settings.PREF_KEY_USE_TRANSFORMER_LM, true);
     }
 
     private static float readAutoCorrectionThreshold(final Resources res,
@@ -370,12 +454,18 @@ public class SettingsValues {
         return prefs.getBoolean(Settings.PREF_VOICE_INPUT_KEY, true);
     }
 
+    private static boolean altPeriodKeyAllowedForLocale(Locale locale) {
+        String lang = locale.getLanguage();
+        if(lang.equals("ar") || lang.equals("hi") || lang.equals("ckb") || lang.equals("fa") || lang.equals("new") || lang.equals("hy") || lang.equals("my"))
+            return false;
+        else
+            return true;
+    }
+
     public String dump() {
         final StringBuilder sb = new StringBuilder("Current settings :");
         sb.append("\n   mSpacingAndPunctuations = ");
         sb.append("" + mSpacingAndPunctuations.dump());
-        sb.append("\n   mDelayInMillisecondsToUpdateOldSuggestions = ");
-        sb.append("" + mDelayInMillisecondsToUpdateOldSuggestions);
         sb.append("\n   mAutoCap = ");
         sb.append("" + mAutoCap);
         sb.append("\n   mVibrateOn = ");
@@ -388,8 +478,10 @@ public class SettingsValues {
         sb.append("" + mShowsVoiceInputKey);
         sb.append("\n   mIncludesOtherImesInLanguageSwitchList = ");
         sb.append("" + mIncludesOtherImesInLanguageSwitchList);
-        sb.append("\n   mShowsLanguageSwitchKey = ");
-        sb.append("" + mShowsLanguageSwitchKey);
+        sb.append("\n   mShowsActionKey = ");
+        sb.append("" + mShowsActionKey);
+        sb.append("\n   mActionKeyId = ");
+        sb.append("" + mActionKeyId);
         sb.append("\n   mUseContactsDict = ");
         sb.append("" + mUseContactsDict);
         sb.append("\n   mUsePersonalizedDicts = ");
@@ -400,6 +492,8 @@ public class SettingsValues {
         sb.append("" + mBlockPotentiallyOffensive);
         sb.append("\n   mBigramPredictionEnabled = ");
         sb.append("" + mBigramPredictionEnabled);
+        sb.append("\n   mTransformerPredictionEnabled = ");
+        sb.append("" + mTransformerPredictionEnabled);
         sb.append("\n   mGestureInputEnabled = ");
         sb.append("" + mGestureInputEnabled);
         sb.append("\n   mGestureTrailEnabled = ");
@@ -447,6 +541,59 @@ public class SettingsValues {
         sb.append("" + mKeyPreviewDismissEndXScale);
         sb.append("\n   mKeyPreviewDismissEndScaleY = ");
         sb.append("" + mKeyPreviewDismissEndYScale);
+
+        sb.append("\n   mDoubleSpacePeriodTimeout = ");
+        sb.append("" + mDoubleSpacePeriodTimeout);
+        sb.append("\n   mHasHardwareKeyboard = ");
+        sb.append("" + mHasHardwareKeyboard);
+        sb.append("\n   mIsRTL = ");
+        sb.append("" + mIsRTL);
+        sb.append("\n   mEnableEmojiAltPhysicalKey = ");
+        sb.append("" + mEnableEmojiAltPhysicalKey);
+        sb.append("\n   mShowAppIcon = ");
+        sb.append("" + mShowAppIcon);
+        sb.append("\n   mIsShowAppIconSettingInPreferences = ");
+        sb.append("" + mIsShowAppIconSettingInPreferences);
+        sb.append("\n   mCloudSyncEnabled = ");
+        sb.append("" + mCloudSyncEnabled);
+        sb.append("\n   mEnableMetricsLogging = ");
+        sb.append("" + mEnableMetricsLogging);
+        sb.append("\n   mShouldShowLxxSuggestionUi = ");
+        sb.append("" + mShouldShowLxxSuggestionUi);
+        sb.append("\n   mIsNumberRowEnabled = ");
+        sb.append("" + mIsNumberRowEnabled);
+        sb.append("\n   mIsNumberRowEnabledByUser = ");
+        sb.append("" + mIsNumberRowEnabledByUser);
+        sb.append("\n   mUseLocalNumbers = ");
+        sb.append("" + mUseLocalNumbers);
+        sb.append("\n   mIsArrowRowEnabled = ");
+        sb.append("" + mIsArrowRowEnabled);
+        sb.append("\n   mIsUsingAlternativePeriodKey = ");
+        sb.append("" + mIsUsingAlternativePeriodKey);
+        sb.append("\n   mUseDictionaryKeyBoosting = ");
+        sb.append("" + mUseDictionaryKeyBoosting);
+        sb.append("\n   mScreenMetrics = ");
+        sb.append("" + mScreenMetrics);
+        sb.append("\n   mBackspaceDeletesInsertedText = ");
+        sb.append("" + mBackspaceDeletesInsertedText);
+        sb.append("\n   mBackspaceUndoesAutocorrect = ");
+        sb.append("" + mBackspaceUndoesAutocorrect);
+        sb.append("\n   mBackspaceMode = ");
+        sb.append("" + mBackspaceMode);
+        sb.append("\n   mNumberRowMode = ");
+        sb.append("" + mNumberRowMode);
+        sb.append("\n   mAltSpacesMode = ");
+        sb.append("" + mAltSpacesMode);
+        sb.append("\n   mPlausibilityThreshold = ");
+        sb.append("" + mPlausibilityThreshold);
+        sb.append("\n   mAutoCorrectionEnabledPerTextFieldSettings = ");
+        sb.append("" + mAutoCorrectionEnabledPerTextFieldSettings);
+        sb.append("\n   mHasCustomKeyPreviewAnimationParams = ");
+        sb.append("" + mHasCustomKeyPreviewAnimationParams);
+        sb.append("\n   mHasKeyboardResize = ");
+        sb.append("" + mHasKeyboardResize);
+        sb.append("\n   mKeyboardHeightScale = ");
+        sb.append("" + mKeyboardHeightScale);
         return sb.toString();
     }
 }

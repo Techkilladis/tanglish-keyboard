@@ -22,6 +22,7 @@ import android.util.LruCache;
 import org.futo.inputmethod.annotations.UsedForTesting;
 import org.futo.inputmethod.keyboard.Keyboard;
 import org.futo.inputmethod.latin.common.ComposedData;
+import org.futo.inputmethod.latin.settings.SettingsValues;
 import org.futo.inputmethod.latin.settings.SettingsValuesForSuggestion;
 import org.futo.inputmethod.latin.utils.SuggestionResults;
 
@@ -48,7 +49,9 @@ public interface DictionaryFacilitator {
             Dictionary.TYPE_MAIN,
             Dictionary.TYPE_CONTACTS,
             Dictionary.TYPE_USER_HISTORY,
-            Dictionary.TYPE_USER};
+            Dictionary.TYPE_USER,
+            Dictionary.TYPE_EMOJI
+    };
 
     public static final String[] DYNAMIC_DICTIONARY_TYPES = new String[] {
             Dictionary.TYPE_CONTACTS,
@@ -72,7 +75,7 @@ public interface DictionaryFacilitator {
      *
      * @param locale the locale to test against
      */
-    boolean isForLocale(final Locale locale);
+    boolean isForLocales(final List<Locale> locale);
 
     /**
      * Returns whether this facilitator is exactly for this account.
@@ -103,9 +106,12 @@ public interface DictionaryFacilitator {
      */
     void onFinishInput(Context context);
 
+    void onEmailTyped(String email);
+
     boolean isActive();
 
-    Locale getLocale();
+    Locale getPrimaryLocale();
+    List<Locale> getLocales();
 
     boolean usesContacts();
 
@@ -113,10 +119,10 @@ public interface DictionaryFacilitator {
 
     void resetDictionaries(
             final Context context,
-            final Locale newLocale,
+            final List<Locale> newLocales,
             final boolean useContactsDict,
             final boolean usePersonalizedDicts,
-            final boolean forceReloadMainDictionary,
+            final boolean forceReloadAllDictionaries,
             @Nullable final String account,
             final String dictNamePrefix,
             @Nullable final DictionaryInitializationListener listener);
@@ -148,13 +154,20 @@ public interface DictionaryFacilitator {
     void waitForLoadingDictionariesForTesting(final long timeout, final TimeUnit unit)
             throws InterruptedException;
 
+    void onWordCommitted(String word);
+
+    Locale getMostConfidentLocale();
+
     void addToUserHistory(final String suggestion, final boolean wasAutoCapitalized,
-            @Nonnull final NgramContext ngramContext, final long timeStampInSeconds,
-            final boolean blockPotentiallyOffensive);
+                          @Nonnull final NgramContext ngramContext, final long timeStampInSeconds,
+                          final boolean blockPotentiallyOffensive);
 
     void unlearnFromUserHistory(final String word,
             @Nonnull final NgramContext ngramContext, final long timeStampInSeconds,
             final int eventType);
+
+
+    @Nonnull ArrayList<Integer> getValidNextCodePoints(final ComposedData composedData);
 
     // TODO: Revise the way to fusion suggestion results.
     @Nonnull SuggestionResults getSuggestionResults(final ComposedData composedData,
@@ -167,6 +180,10 @@ public interface DictionaryFacilitator {
     boolean isValidSuggestionWord(final String word);
 
     boolean clearUserHistoryDictionary(final Context context);
+
+    void flushUserHistoryDictionaries();
+
+    void updateSwipeLayoutAndDictsIfNeeded(SettingsValues values, Keyboard keyboard);
 
     String dump(final Context context);
 

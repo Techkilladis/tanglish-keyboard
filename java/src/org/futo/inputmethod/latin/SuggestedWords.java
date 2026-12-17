@@ -45,7 +45,7 @@ public class SuggestedWords {
     public static final int INPUT_STYLE_BEGINNING_OF_SENTENCE_PREDICTION = 7;
 
     // The maximum number of suggestions available.
-    public static final int MAX_SUGGESTIONS = 18;
+    public static final int MAX_SUGGESTIONS = 40;
 
     private static final ArrayList<SuggestedWordInfo> EMPTY_WORD_INFO_LIST = new ArrayList<>(0);
     @Nonnull
@@ -60,16 +60,18 @@ public class SuggestedWords {
     // Note: this INCLUDES cases where the word will auto-correct to itself. A good definition
     // of what this flag means would be "the top suggestion is strong enough to auto-correct",
     // whether this exactly matches the user entry or not.
-    public final boolean mWillAutoCorrect;
+    public boolean mWillAutoCorrect;
     public final boolean mIsObsoleteSuggestions;
     // How the input for these suggested words was done by the user. Must be one of the
     // INPUT_STYLE_* constants above.
     public final int mInputStyle;
     public final int mSequenceNumber; // Sequence number for auto-commit.
     @Nonnull
-    protected final ArrayList<SuggestedWordInfo> mSuggestedWordInfoList;
+    public final ArrayList<SuggestedWordInfo> mSuggestedWordInfoList;
     @Nullable
     public final ArrayList<SuggestedWordInfo> mRawSuggestions;
+
+    public final Integer mHighlightedCandidate;
 
     public SuggestedWords(@Nonnull final ArrayList<SuggestedWordInfo> suggestedWordInfoList,
             @Nullable final ArrayList<SuggestedWordInfo> rawSuggestions,
@@ -78,7 +80,8 @@ public class SuggestedWords {
             final boolean willAutoCorrect,
             final boolean isObsoleteSuggestions,
             final int inputStyle,
-            final int sequenceNumber) {
+            final int sequenceNumber,
+            final @Nullable Integer highlightedCandidate) {
         mSuggestedWordInfoList = suggestedWordInfoList;
         mRawSuggestions = rawSuggestions;
         mTypedWordValid = typedWordValid;
@@ -87,6 +90,20 @@ public class SuggestedWords {
         mInputStyle = inputStyle;
         mSequenceNumber = sequenceNumber;
         mTypedWordInfo = typedWordInfo;
+        mHighlightedCandidate = highlightedCandidate;
+    }
+
+    public SuggestedWords(@Nonnull final ArrayList<SuggestedWordInfo> suggestedWordInfoList,
+                          @Nullable final ArrayList<SuggestedWordInfo> rawSuggestions,
+                          @Nullable final SuggestedWordInfo typedWordInfo,
+                          final boolean typedWordValid,
+                          final boolean willAutoCorrect,
+                          final boolean isObsoleteSuggestions,
+                          final int inputStyle,
+                          final int sequenceNumber) {
+        this(suggestedWordInfoList, rawSuggestions, typedWordInfo,
+                typedWordValid, willAutoCorrect, isObsoleteSuggestions,
+                inputStyle, sequenceNumber, null);
     }
 
     public boolean isEmpty() {
@@ -229,10 +246,32 @@ public class SuggestedWords {
         return suggestionsList;
     }
 
-    public SuggestedWordInfo getAutoCommitCandidate() {
-        if (mSuggestedWordInfoList.size() <= 0) return null;
-        final SuggestedWordInfo candidate = mSuggestedWordInfoList.get(0);
-        return candidate.isEligibleForAutoCommit() ? candidate : null;
+    public SuggestedWordInfo getAutoCorrectCandidate() {
+        if(!mWillAutoCorrect) return null;
+        if(mSuggestedWordInfoList.size() <= INDEX_OF_AUTO_CORRECTION) return null;
+        final SuggestedWordInfo candidate = mSuggestedWordInfoList.get(INDEX_OF_AUTO_CORRECTION);
+        return candidate;
+    }
+
+    public SuggestedWords copyWithoutWord(String word) {
+        ArrayList<SuggestedWordInfo> newList = new ArrayList<>();
+        for(int i=0; i<mSuggestedWordInfoList.size(); i++) {
+            SuggestedWordInfo info = mSuggestedWordInfoList.get(i);
+            if(info.mWord.equals(word)) continue;
+
+            SuggestedWordInfo copy = new SuggestedWordInfo(
+                    info.mWord, "",
+                    info.mScore, SuggestedWordInfo.KIND_CORRECTION,
+                    info.mSourceDict,
+                    info.mIndexOfTouchPointOfSecondWord,
+                    info.mAutoCommitFirstWordConfidence
+            );
+            copy.mOriginatesFromTransformerLM = info.mOriginatesFromTransformerLM;
+            copy.mOriginatesFromSwipeModel = info.mOriginatesFromSwipeModel;
+            newList.add(copy);
+        }
+
+        return new SuggestedWords(newList, new ArrayList<>(), null, false, false, false, 0, 0);
     }
 
     // non-final for testability.
@@ -255,6 +294,8 @@ public class SuggestedWords {
         // in java for re-correction)
         public static final int KIND_RESUMED = 9;
         public static final int KIND_OOV_CORRECTION = 10; // Most probable string correction
+        public static final int KIND_EMOJI_SUGGESTION = 11;
+        public static final int KIND_UNDO = 12;
 
         public static final int KIND_FLAG_POSSIBLY_OFFENSIVE = 0x80000000;
         public static final int KIND_FLAG_EXACT_MATCH = 0x40000000;
@@ -278,7 +319,14 @@ public class SuggestedWords {
         // For auto-commit. This is a measure of how confident we are that we can commit the
         // first word of this suggestion.
         public final int mAutoCommitFirstWordConfidence;
+
+        public final int mCandidateIndex;
+        public final String mCandidateDescription;
+
         private String mDebugString = "";
+
+        public boolean mOriginatesFromTransformerLM = false;
+        public boolean mOriginatesFromSwipeModel = false;
 
         /**
          * Create a new suggested word info.
@@ -290,11 +338,14 @@ public class SuggestedWords {
          * @param sourceDict What instance of Dictionary produced this suggestion.
          * @param indexOfTouchPointOfSecondWord See mIndexOfTouchPointOfSecondWord.
          * @param autoCommitFirstWordConfidence See mAutoCommitFirstWordConfidence.
+         * @param candidateIndex The IME-defined index of this candidate (for Japanese)
+         * @param candidateDescription The description for this candidate (for Japanese)
          */
         public SuggestedWordInfo(final String word, final String prevWordsContext,
                 final int score, final int kindAndFlags,
                 final Dictionary sourceDict, final int indexOfTouchPointOfSecondWord,
-                final int autoCommitFirstWordConfidence) {
+                final int autoCommitFirstWordConfidence, final int candidateIndex,
+                final String candidateDescription) {
             mWord = word;
             mPrevWordsContext = prevWordsContext;
             mApplicationSpecifiedCompletionInfo = null;
@@ -304,6 +355,16 @@ public class SuggestedWords {
             mCodePointCount = StringUtils.codePointCount(mWord);
             mIndexOfTouchPointOfSecondWord = indexOfTouchPointOfSecondWord;
             mAutoCommitFirstWordConfidence = autoCommitFirstWordConfidence;
+            mCandidateIndex = candidateIndex;
+            mCandidateDescription = candidateDescription;
+        }
+
+        /** Helper to avoid specifying new candidate fields */
+        public SuggestedWordInfo(final String word, final String prevWordsContext,
+                                 final int score, final int kindAndFlags,
+                                 final Dictionary sourceDict, final int indexOfTouchPointOfSecondWord,
+                                 final int autoCommitFirstWordConfidence) {
+            this(word, prevWordsContext, score, kindAndFlags, sourceDict, indexOfTouchPointOfSecondWord, autoCommitFirstWordConfidence, 0, null);
         }
 
         /**
@@ -321,6 +382,8 @@ public class SuggestedWords {
             mCodePointCount = StringUtils.codePointCount(mWord);
             mIndexOfTouchPointOfSecondWord = SuggestedWordInfo.NOT_AN_INDEX;
             mAutoCommitFirstWordConfidence = SuggestedWordInfo.NOT_A_CONFIDENCE;
+            mCandidateIndex = 0;
+            mCandidateDescription = null;
         }
 
         public boolean isEligibleForAutoCommit() {
@@ -362,6 +425,10 @@ public class SuggestedWords {
 
         public String getWord() {
             return mWord;
+        }
+
+        public boolean isImportantToKeep() {
+            return mKindAndFlags == KIND_EMOJI_SUGGESTION;
         }
 
         @Deprecated

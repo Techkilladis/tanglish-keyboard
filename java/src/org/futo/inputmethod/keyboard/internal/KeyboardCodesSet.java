@@ -16,12 +16,17 @@
 
 package org.futo.inputmethod.keyboard.internal;
 
+import static org.futo.inputmethod.latin.common.Constants.CODE_ACTION_0;
+import static org.futo.inputmethod.latin.common.Constants.CODE_UNSPECIFIED;
+
 import org.futo.inputmethod.latin.common.Constants;
+import org.futo.inputmethod.latin.uix.actions.ActionRegistry;
 
 import java.util.HashMap;
 
 public final class KeyboardCodesSet {
     public static final String PREFIX_CODE = "!code/";
+    public static final String ACTION_CODE_PREFIX = "action_";
 
     private static final HashMap<String, Integer> sNameToIdMap = new HashMap<>();
 
@@ -30,6 +35,11 @@ public final class KeyboardCodesSet {
     }
 
     public static int getCode(final String name) {
+        if(name.startsWith(ACTION_CODE_PREFIX)) {
+            int id = CODE_ACTION_0 + ActionRegistry.INSTANCE.parseAction(name);
+            if(id >= CODE_UNSPECIFIED) throw new RuntimeException("Action ID too high!");
+            return id;
+        }
         Integer id = sNameToIdMap.get(name);
         if (id == null) throw new RuntimeException("Unknown key code: " + name);
         return DEFAULT[id];
@@ -52,6 +62,14 @@ public final class KeyboardCodesSet {
         "key_language_switch",
         "key_emoji",
         "key_alpha_from_emoji",
+        "key_to_number_layout",
+        "key_to_alt_0_layout",
+        "key_to_alt_1_layout",
+        "key_to_alt_2_layout",
+        "key_to_alpha_0_layout",
+        "key_to_alpha_1_layout",
+        "key_to_alpha_2_layout",
+        "key_to_alpha_3_layout",
         "key_unspecified",
     };
 
@@ -72,6 +90,14 @@ public final class KeyboardCodesSet {
         Constants.CODE_LANGUAGE_SWITCH,
         Constants.CODE_EMOJI,
         Constants.CODE_ALPHA_FROM_EMOJI,
+        Constants.CODE_TO_NUMBER_LAYOUT,
+        Constants.CODE_TO_ALT_0_LAYOUT,
+        Constants.CODE_TO_ALT_1_LAYOUT,
+        Constants.CODE_TO_ALT_2_LAYOUT,
+        Constants.CODE_TO_ALPHA_0_LAYOUT,
+        Constants.CODE_TO_ALPHA_1_LAYOUT,
+        Constants.CODE_TO_ALPHA_2_LAYOUT,
+        Constants.CODE_TO_ALPHA_3_LAYOUT,
         Constants.CODE_UNSPECIFIED,
     };
 

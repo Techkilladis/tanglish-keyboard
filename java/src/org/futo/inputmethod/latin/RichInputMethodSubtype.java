@@ -18,6 +18,7 @@ package org.futo.inputmethod.latin;
 
 import static org.futo.inputmethod.latin.common.Constants.Subtype.KEYBOARD_MODE;
 
+import android.content.Context;
 import android.os.Build;
 import android.util.Log;
 import android.view.inputmethod.InputMethodSubtype;
@@ -29,6 +30,7 @@ import org.futo.inputmethod.latin.common.LocaleUtils;
 import org.futo.inputmethod.latin.utils.SubtypeLocaleUtils;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 
 import javax.annotation.Nonnull;
@@ -46,11 +48,6 @@ public class RichInputMethodSubtype {
     private static final HashMap<Locale, Locale> sLocaleMap = initializeLocaleMap();
     private static final HashMap<Locale, Locale> initializeLocaleMap() {
         final HashMap<Locale, Locale> map = new HashMap<>();
-        if (BuildCompatUtils.EFFECTIVE_SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            // Locale#forLanguageTag is available on API Level 21+.
-            // TODO: Remove this workaround once when we become able to deal with "sr-Latn".
-            map.put(Locale.forLanguageTag("sr-Latn"), new Locale("sr_ZZ"));
-        }
         return map;
     }
 
@@ -165,6 +162,11 @@ public class RichInputMethodSubtype {
         return SubtypeLocaleUtils.getKeyboardLayoutSetName(mSubtype);
     }
 
+    @Nonnull
+    public List<Locale> getMultilingualTypingLanguages(Context context) {
+        return Subtypes.INSTANCE.getMultilingualBucket(context, mLocale);
+    }
+
     public static RichInputMethodSubtype getRichInputMethodSubtype(
             @Nullable final InputMethodSubtype subtype) {
         if (subtype == null) {
@@ -209,14 +211,7 @@ public class RichInputMethodSubtype {
     @Nonnull
     public static RichInputMethodSubtype getNoLanguageSubtype() {
         RichInputMethodSubtype noLanguageSubtype = sNoLanguageSubtype;
-        if (noLanguageSubtype == null) {
-            final InputMethodSubtype rawNoLanguageSubtype = RichInputMethodManager.getInstance()
-                    .findSubtypeByLocaleAndKeyboardLayoutSet(
-                            SubtypeLocaleUtils.NO_LANGUAGE, SubtypeLocaleUtils.QWERTY);
-            if (rawNoLanguageSubtype != null) {
-                noLanguageSubtype = new RichInputMethodSubtype(rawNoLanguageSubtype);
-            }
-        }
+
         if (noLanguageSubtype != null) {
             sNoLanguageSubtype = noLanguageSubtype;
             return noLanguageSubtype;
@@ -230,14 +225,7 @@ public class RichInputMethodSubtype {
     @Nonnull
     public static RichInputMethodSubtype getEmojiSubtype() {
         RichInputMethodSubtype emojiSubtype = sEmojiSubtype;
-        if (emojiSubtype == null) {
-            final InputMethodSubtype rawEmojiSubtype = RichInputMethodManager.getInstance()
-                    .findSubtypeByLocaleAndKeyboardLayoutSet(
-                            SubtypeLocaleUtils.NO_LANGUAGE, SubtypeLocaleUtils.EMOJI);
-            if (rawEmojiSubtype != null) {
-                emojiSubtype = new RichInputMethodSubtype(rawEmojiSubtype);
-            }
-        }
+
         if (emojiSubtype != null) {
             sEmojiSubtype = emojiSubtype;
             return emojiSubtype;

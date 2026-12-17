@@ -22,6 +22,7 @@ import org.futo.inputmethod.keyboard.internal.MoreKeySpec;
 import org.futo.inputmethod.latin.common.StringUtils;
 
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * This class represents an expected visual outlook of a key.
@@ -33,11 +34,11 @@ public abstract class ExpectedKeyVisual {
         return new Label(label);
     }
 
-    public static ExpectedKeyVisual newInstance(final int iconId) {
+    public static ExpectedKeyVisual newIconInstance(final String iconId) {
         return new Icon(iconId);
     }
 
-    public abstract int getIconId();
+    public abstract String getIconId();
     public abstract String getLabel();
     abstract ExpectedKeyVisual toUpperCase(final Locale locale);
     abstract ExpectedKeyVisual preserveCase();
@@ -51,20 +52,20 @@ public abstract class ExpectedKeyVisual {
      * This class represents an integer icon id.
      */
     private static class Icon extends ExpectedKeyVisual {
-        private final int mIconId;
+        private final String mIconId;
 
-        Icon(final int iconId) {
+        Icon(final String iconId) {
             mIconId = iconId;
         }
 
         @Override
-        public int getIconId() {
+        public String getIconId() {
             return mIconId;
         }
 
         @Override
         public String getLabel() {
-            return null;
+            return "";
         }
 
         @Override
@@ -86,7 +87,7 @@ public abstract class ExpectedKeyVisual {
         boolean hasSameKeyVisual(final Key key) {
             // If the actual key has an icon as its visual, a label has to be null.
             // See {@link KeyboardView#onDrawKeyTopVisuals(Key,Canvas,Paint,KeyDrawParams).
-            return mIconId == key.getIconId() && key.getLabel() == null;
+            return Objects.equals(mIconId, key.getIconId()) && key.getLabel().isEmpty();
         }
 
         @Override
@@ -94,7 +95,7 @@ public abstract class ExpectedKeyVisual {
             // If the actual more key has an icon as its visual, a label has to be null.
             // See {@link KeySpecParser#getIconId(String)} and
             // {@link KeySpecParser#getLabel(String)}.
-            return mIconId == moreKeySpec.mIconId && moreKeySpec.mLabel == null;
+            return Objects.equals(mIconId, moreKeySpec.mIconId) && moreKeySpec.mLabel == null;
         }
 
         @Override
@@ -104,12 +105,12 @@ public abstract class ExpectedKeyVisual {
 
         @Override
         boolean hasSameKeyVisual(final ExpectedKeyVisual visual) {
-            return (visual instanceof Icon) && mIconId == ((Icon)visual).mIconId;
+            return (visual instanceof Icon) && Objects.equals(mIconId, ((Icon) visual).mIconId);
         }
 
         @Override
         public String toString() {
-            return KeyboardIconsSet.getIconName(mIconId);
+            return mIconId;
         }
     }
 
@@ -124,7 +125,7 @@ public abstract class ExpectedKeyVisual {
         }
 
         @Override
-        public int getIconId() {
+        public String getIconId() {
             return KeyboardIconsSet.ICON_UNDEFINED;
         }
 
@@ -153,7 +154,7 @@ public abstract class ExpectedKeyVisual {
             // If the actual key has a label as its visual, an icon has to be undefined.
             // See {@link KeyboardView#onDrawKeyTopVisuals(Key,Canvas,Paint,KeyDrawParams).
             return mLabel.equals(key.getLabel())
-                    && key.getIconId() == KeyboardIconsSet.ICON_UNDEFINED;
+                    && key.getIconId().equals(KeyboardIconsSet.ICON_UNDEFINED);
         }
 
         @Override
@@ -162,7 +163,7 @@ public abstract class ExpectedKeyVisual {
             // See {@link KeySpecParser#getIconId(String)} and
             // {@link KeySpecParser#getLabel(String)}.
             return mLabel.equals(moreKeySpec.mLabel)
-                    && moreKeySpec.mIconId == KeyboardIconsSet.ICON_UNDEFINED;
+                    && Objects.equals(moreKeySpec.mIconId, KeyboardIconsSet.ICON_UNDEFINED);
         }
 
         @Override

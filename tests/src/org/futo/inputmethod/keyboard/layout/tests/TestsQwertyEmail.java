@@ -21,11 +21,11 @@ import android.text.InputType;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodSubtype;
 
-import org.futo.inputmethod.keyboard.KeyboardLayoutSet;
 import org.futo.inputmethod.keyboard.layout.LayoutBase;
 import org.futo.inputmethod.keyboard.layout.Qwerty;
 import org.futo.inputmethod.keyboard.layout.customizer.EnglishCustomizer;
 import org.futo.inputmethod.keyboard.layout.expected.ExpectedKey;
+import org.futo.inputmethod.v2keyboard.KeyboardLayoutSetV2;
 
 import java.util.Locale;
 
@@ -41,9 +41,9 @@ public class TestsQwertyEmail extends LayoutTestsBase {
     LayoutBase getLayout() { return LAYOUT; }
 
     @Override
-    protected KeyboardLayoutSet createKeyboardLayoutSet(final InputMethodSubtype subtype,
-            final EditorInfo editorInfo, final boolean voiceInputKeyEnabled,
-            final boolean languageSwitchKeyEnabled, final boolean splitLayoutEnabled) {
+    protected KeyboardLayoutSetV2 createKeyboardLayoutSet(final InputMethodSubtype subtype,
+                                                          final EditorInfo editorInfo, final boolean voiceInputKeyEnabled,
+                                                          final boolean languageSwitchKeyEnabled, final boolean splitLayoutEnabled) {
         final EditorInfo emailField = new EditorInfo();
         emailField.inputType =
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
@@ -56,18 +56,9 @@ public class TestsQwertyEmail extends LayoutTestsBase {
         EnglishEmailCustomizer(final Locale locale) { super(locale); }
 
         @Override
-        public ExpectedKey getEnterKey(final boolean isPhone) {
-            return isPhone ? ENTER_KEY : super.getEnterKey(isPhone);
-        }
-
-        @Override
-        public ExpectedKey getEmojiKey(final boolean isPhone) {
-            return DOMAIN_KEY;
-        }
-
-        @Override
-        public ExpectedKey[] getKeysLeftToSpacebar(final boolean isPhone) {
-            return joinKeys(key("@", SETTINGS_KEY));
+        public ExpectedKey[] getKeysRightToSpacebar(final boolean isPhone) {
+            final ExpectedKey periodKey = key(".", getPunctuationMoreKeys(isPhone));
+            return joinKeys(key("@"), periodKey);
         }
     }
 }

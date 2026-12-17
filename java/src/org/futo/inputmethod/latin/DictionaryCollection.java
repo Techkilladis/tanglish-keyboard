@@ -25,6 +25,7 @@ import org.futo.inputmethod.latin.settings.SettingsValuesForSuggestion;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -56,6 +57,21 @@ public final class DictionaryCollection extends Dictionary {
         super(dictType, locale);
         mDictionaries = new CopyOnWriteArrayList<>(dictionaries);
         mDictionaries.removeAll(Collections.singleton(null));
+    }
+
+    @Override
+    public ArrayList<Integer> getNextValidCodePoints(ComposedData composedData) {
+        final CopyOnWriteArrayList<Dictionary> dictionaries = mDictionaries;
+        if (dictionaries.isEmpty()) return null;
+        ArrayList<Integer> allCodePoints = new ArrayList<>();
+        final int length = dictionaries.size();
+        for (int i = 0; i < length; ++ i) {
+            final ArrayList<Integer> codePoints = dictionaries.get(i).getNextValidCodePoints(
+                    composedData
+            );
+            if (null != codePoints) allCodePoints.addAll(codePoints);
+        }
+        return allCodePoints;
     }
 
     @Override
@@ -136,5 +152,9 @@ public final class DictionaryCollection extends Dictionary {
         } else {
             Log.w(TAG, "This collection does not contain this dictionary: " + dict);
         }
+    }
+
+    public List<Dictionary> getDictionaries() {
+        return mDictionaries;
     }
 }

@@ -53,7 +53,7 @@
     <!-- Spoken description for the "To Alpha" keyboard key. -->
     <string name="spoken_description_to_alpha">Letters</string>
     <!-- Spoken description for the "To Numbers" keyboard key. -->
-    <string name="spoken_description_to_numeric">Numbers</string>
+    <string name="spoken_description_to_numeric">Digits</string>
     <!-- Spoken description for the "Settings" keyboard key. -->
     <string name="spoken_description_settings">Settings</string>
     <!-- Spoken description for the "Tab" keyboard key. -->
@@ -77,6 +77,12 @@
     <!-- Spoken description for the "Previous" action keyboard key. -->
     <string name="spoken_description_action_previous">Previous</string>
 
+
+    <!-- Spoken description for the "To Numbers" keyboard key. -->
+    <string name="spoken_description_to_alt_0">Page 1</string>
+    <string name="spoken_description_to_alt_1">Page 2</string>
+    <string name="spoken_description_to_alt_2">Page 3</string>
+
     <!-- Spoken feedback after turning "Shift" mode on. -->
     <string name="spoken_description_shiftmode_on">Shift enabled</string>
     <!-- Spoken feedback after turning "Caps lock" mode on. -->
@@ -91,6 +97,8 @@
     <string name="spoken_description_mode_phone">Phone mode</string>
     <!-- Spoken feedback after changing to the shifted phone dialer (symbols) keyboard. -->
     <string name="spoken_description_mode_phone_shift">Phone symbols mode</string>
+    <!-- Spoken feedback after changing to the digits keyboard. -->
+    <string name="spoken_description_mode_digits">Digits mode</string>
 
     <!-- Spoken feedback when the keyboard is hidden. -->
     <string name="announce_keyboard_hidden">Keyboard hidden</string>
@@ -176,4 +184,25 @@
     <string name="spoken_open_more_suggestions">Alternative suggestions are available</string>
     <!-- Spoken descriptions when closing a more suggestions panel that has alternative suggested words. -->
     <string name="spoken_close_more_suggestions">Alternative suggestions are dismissed</string>
+
+    <!-- Spoken description when opening an action menu, such as emoji, text editor, theme picker -->
+    <string name="action_menu_opened">%1$s mode</string>
+    <!-- Spoken description when closing an action menu, returning back to main keyboard -->
+    <string name="action_menu_closed">%1$s closed</string>
+
+
+    <!-- Quick clipboard items appear in the suggestion bar after something was recently copied -->
+    <string name="quick_clip_full_string">Quick clipboard item: “%s”. Double-tap to paste. Type anything to dismiss.</string>
+    <string name="quick_clip_numeric_code">Quick clip of an extracted numeric code: “%s”. Double-tap to paste. Type anything to dismiss.</string>
+    <string name="quick_clip_email_address">Quick clip of an extracted email address: “%s”. Double-tap to paste. Type anything to dismiss.</string>
+    <string name="quick_clip_url">Quick clip of an extracted URL: “%s”. Double-tap to paste. Type anything to dismiss.</string>
+    <string name="quick_clip_image">Quick image clipboard item. Double-tap to paste image. Type anything to dismiss.</string>
+
+    <string name="quick_clip_content_obscured">Plug in a headset to hear contents.</string>
+
+    <!-- Spoken description for the button to switch which hand the one-handed mode is on -->
+    <string name="one_handed_mode_switch_hand">Switch handedness</string>
+
+    <!-- Spoken description for the button to exit one-handed mode -->
+    <string name="one_handed_mode_exit">Exit one-handed mode</string>
 </resources>

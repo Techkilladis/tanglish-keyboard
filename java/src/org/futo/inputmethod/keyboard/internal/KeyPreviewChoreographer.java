@@ -19,11 +19,14 @@ package org.futo.inputmethod.keyboard.internal;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.content.Context;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 
 import org.futo.inputmethod.keyboard.Key;
 import org.futo.inputmethod.latin.common.CoordinateUtils;
+import org.futo.inputmethod.latin.uix.theme.KeyBackground;
 import org.futo.inputmethod.latin.utils.ViewLayoutUtils;
 
 import java.util.ArrayDeque;
@@ -59,7 +62,6 @@ public final class KeyPreviewChoreographer {
         }
         final Context context = placerView.getContext();
         keyPreviewView = new KeyPreviewView(context, null /* attrs */);
-        keyPreviewView.setBackground(mParams.mPreviewBackground);
         placerView.addView(keyPreviewView, ViewLayoutUtils.newLayoutParam(placerView, 0, 0));
         return keyPreviewView;
     }
@@ -95,23 +97,36 @@ public final class KeyPreviewChoreographer {
     }
 
     public void placeAndShowKeyPreview(final Key key, final KeyboardIconsSet iconsSet,
-            final KeyDrawParams drawParams, final int keyboardViewWidth, final int[] keyboardOrigin,
-            final ViewGroup placerView, final boolean withAnimation) {
+                                       final KeyDrawParams drawParams, final int keyboardViewWidth, final int[] keyboardOrigin,
+                                       final ViewGroup placerView, final boolean withAnimation, KeyBackground background) {
         final KeyPreviewView keyPreviewView = getKeyPreviewView(key, placerView);
-        placeKeyPreview(
-                key, keyPreviewView, iconsSet, drawParams, keyboardViewWidth, keyboardOrigin);
+        keyPreviewView.setBackground(background.getBackground());
+        placeKeyPreview(key, keyPreviewView, iconsSet, drawParams, keyboardViewWidth, keyboardOrigin, background.getForegroundColor());
         showKeyPreview(key, keyPreviewView, withAnimation);
+    }
+
+    public int getBottomPaddingForKey(final Context context, final Key key) {
+        final float density = context.getResources().getDisplayMetrics().density;
+        return Math.max(key.getHeight(), (int)(64.0f * density));
     }
 
     private void placeKeyPreview(final Key key, final KeyPreviewView keyPreviewView,
             final KeyboardIconsSet iconsSet, final KeyDrawParams drawParams,
-            final int keyboardViewWidth, final int[] originCoords) {
-        keyPreviewView.setPreviewVisual(key, iconsSet, drawParams);
+            final int keyboardViewWidth, final int[] originCoords, int foregroundColor) {
+        keyPreviewView.setPreviewVisual(key, iconsSet, drawParams, foregroundColor);
         keyPreviewView.measure(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mParams.setGeometry(keyPreviewView);
-        final int previewWidth = keyPreviewView.getMeasuredWidth();
-        final int previewHeight = mParams.mPreviewHeight;
+
+        final float density = keyPreviewView.getContext().getResources().getDisplayMetrics().density;
+
+        final int bottomPadding = getBottomPaddingForKey(keyPreviewView.getContext(), key);
+        final int topArea = Math.max(key.getHeight(), (int)(44.0f * density));
+
+        final int previewWidth  = Math.min(Math.max(key.getWidth(), (int)(34.0f * density)), (int)(64.0f * density));
+        int previewHeight = topArea + bottomPadding;
+        keyPreviewView.setPadding(0, 0, 0, bottomPadding);
+
         final int keyDrawWidth = key.getDrawWidth();
         // The key preview is horizontally aligned with the center of the visible part of the
         // parent key. If it doesn't fit in this {@link KeyboardView}, it is moved inward to fit and
@@ -119,21 +134,23 @@ public final class KeyPreviewChoreographer {
         final int keyPreviewPosition;
         int previewX = key.getDrawX() - (previewWidth - keyDrawWidth) / 2
                 + CoordinateUtils.x(originCoords);
-        if (previewX < 0) {
-            previewX = 0;
-            keyPreviewPosition = KeyPreviewView.POSITION_LEFT;
-        } else if (previewX > keyboardViewWidth - previewWidth) {
-            previewX = keyboardViewWidth - previewWidth;
-            keyPreviewPosition = KeyPreviewView.POSITION_RIGHT;
-        } else {
-            keyPreviewPosition = KeyPreviewView.POSITION_MIDDLE;
-        }
-        final boolean hasMoreKeys = (key.getMoreKeys() != null);
+        keyPreviewPosition = KeyPreviewView.POSITION_MIDDLE;
+        final boolean hasMoreKeys = !key.getMoreKeys().isEmpty();
         keyPreviewView.setPreviewBackground(hasMoreKeys, keyPreviewPosition);
         // The key preview is placed vertically above the top edge of the parent key with an
         // arbitrary offset.
-        final int previewY = key.getY() - previewHeight + mParams.mPreviewOffset
-                + CoordinateUtils.y(originCoords);
+        int previewY = key.getY() - previewHeight + mParams.mPreviewOffset
+                + CoordinateUtils.y(originCoords) + key.getHeight();
+
+        if(key.getHasFlick()) {
+            previewHeight -= bottomPadding;
+            keyPreviewView.setPadding(0, 0, 0, 0);
+            keyPreviewView.setGravity(Gravity.CENTER);
+            keyPreviewView.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                    Math.min(keyPreviewView.getWidth(), keyPreviewView.getHeight()) * 0.7f);
+        } else {
+            keyPreviewView.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        }
 
         ViewLayoutUtils.placeViewAt(
                 keyPreviewView, previewX, previewY, previewWidth, previewHeight);

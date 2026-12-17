@@ -1,15 +1,29 @@
 package org.futo.voiceinput.shared
 
 import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleCoroutineScope
 import org.futo.voiceinput.shared.types.AudioRecognizerListener
 import org.futo.voiceinput.shared.types.InferenceState
 import org.futo.voiceinput.shared.types.Language
 import org.futo.voiceinput.shared.types.MagnitudeState
 import org.futo.voiceinput.shared.ui.InnerRecognize
+import org.futo.voiceinput.shared.ui.MicrophoneDeviceState
 import org.futo.voiceinput.shared.ui.PartialDecodingResult
 import org.futo.voiceinput.shared.ui.RecognizeLoadingCircle
 import org.futo.voiceinput.shared.ui.RecognizeMicError
@@ -20,15 +34,17 @@ import org.futo.voiceinput.shared.whisper.MultiModelRunConfiguration
 data class RecognizerViewSettings(
     val shouldShowVerboseFeedback: Boolean,
     val shouldShowInlinePartialResult: Boolean,
+    val shouldAnimateBubble: Boolean,
 
     val modelRunConfiguration: MultiModelRunConfiguration,
-    val decodingConfiguration: DecodingConfiguration
+    val decodingConfiguration: DecodingConfiguration,
+    val recordingConfiguration: RecordingSettings
 )
 
 private val VerboseAnnotations = hashMapOf(
     InferenceState.ExtractingMel to R.string.extracting_features,
     InferenceState.LoadingModel to R.string.loading_model,
-    InferenceState.Encoding to R.string.encoding,
+    InferenceState.Encoding to R.string.processing,
     InferenceState.DecodingLanguage to R.string.decoding,
     InferenceState.SwitchingModel to R.string.switching_model,
     InferenceState.DecodingStarted to R.string.decoding
@@ -46,7 +62,7 @@ private val DefaultAnnotations = hashMapOf(
 interface RecognizerViewListener {
     fun cancelled()
 
-    fun recordingStarted()
+    fun recordingStarted(device: MicrophoneDeviceState)
 
     fun finished(result: String)
 
@@ -54,6 +70,8 @@ interface RecognizerViewListener {
 
     // Return true if a permission modal was shown, otherwise return false
     fun requestPermission(onGranted: () -> Unit, onRejected: () -> Unit): Boolean
+
+    fun openSettings()
 }
 
 class RecognizerView(
@@ -63,16 +81,24 @@ class RecognizerView(
     lifecycleScope: LifecycleCoroutineScope,
     modelManager: ModelManager
 ) {
-    private val magnitudeState = mutableStateOf(0.0f)
+    private val magnitudeState = mutableFloatStateOf(0.0f)
     private val statusState = mutableStateOf(MagnitudeState.NOT_TALKED_YET)
 
     enum class CurrentView {
-        LoadingCircle, PartialDecodingResult, InnerRecognize, PermissionError
+        LoadingCircle, PartialDecodingResult, InnerRecognize, PermissionError, ModelError
     }
 
     private val loadingCircleText = mutableStateOf("")
     private val partialDecodingText = mutableStateOf("")
     private val currentViewState = mutableStateOf(CurrentView.LoadingCircle)
+
+    private val currentDeviceState = mutableStateOf(MicrophoneDeviceState(
+        bluetoothAvailable = false,
+        bluetoothActive = false,
+        setBluetooth = { },
+        deviceName = "",
+        bluetoothPreferredByUser = false
+    ))
 
     @Composable
     fun Content() {
@@ -90,18 +116,36 @@ class RecognizerView(
             }
 
             CurrentView.InnerRecognize -> {
-                Column {
-                    InnerRecognize(
-                        onFinish = { recognizer.finish() },
-                        magnitude = magnitudeState,
-                        state = statusState
-                    )
-                }
+                InnerRecognize(
+                    magnitude = magnitudeState,
+                    state = statusState,
+                    device = currentDeviceState
+                )
             }
 
             CurrentView.PermissionError -> {
                 Column {
                     RecognizeMicError(openSettings = { recognizer.openPermissionSettings() })
+                }
+            }
+
+            CurrentView.ModelError -> {
+                Box(modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        enabled = true,
+                        onClickLabel = null,
+                        onClick = {
+                            listener.openSettings()
+                        },
+                        role = null,
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() })) {
+                    Text(
+                        stringResource(R.string.model_load_error),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(8.dp), textAlign = TextAlign.Center)
                 }
             }
         }
@@ -126,6 +170,11 @@ class RecognizerView(
 
         override fun languageDetected(language: Language) {
             // TODO
+        }
+
+        override fun modelLoadingFailed() {
+            listener.cancelled()
+            currentViewState.value = CurrentView.ModelError
         }
 
         override fun partialResult(result: String) {
@@ -170,13 +219,14 @@ class RecognizerView(
             }
         }
 
-        override fun recordingStarted() {
+        override fun recordingStarted(device: MicrophoneDeviceState) {
             updateMagnitude(0.0f, MagnitudeState.NOT_TALKED_YET)
-            listener.recordingStarted()
+            currentDeviceState.value = device
+            listener.recordingStarted(device)
         }
 
         override fun updateMagnitude(magnitude: Float, state: MagnitudeState) {
-            magnitudeState.value = magnitude
+            if(settings.shouldAnimateBubble) magnitudeState.floatValue = magnitude
             statusState.value = state
             currentViewState.value = CurrentView.InnerRecognize
         }
@@ -194,7 +244,8 @@ class RecognizerView(
         listener = audioRecognizerListener,
         settings = AudioRecognizerSettings(
             modelRunConfiguration = settings.modelRunConfiguration,
-            decodingConfiguration = settings.decodingConfiguration
+            decodingConfiguration = settings.decodingConfiguration,
+            recordingConfiguration = settings.recordingConfiguration
         )
     )
 

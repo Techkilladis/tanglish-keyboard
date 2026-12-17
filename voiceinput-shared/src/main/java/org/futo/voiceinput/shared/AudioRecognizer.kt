@@ -5,13 +5,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.SensorPrivacyManager
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.MicrophoneDirection
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.lifecycle.LifecycleCoroutineScope
 import com.konovalov.vad.Vad
 import com.konovalov.vad.config.FrameSize
@@ -21,15 +25,19 @@ import com.konovalov.vad.config.SampleRate
 import com.konovalov.vad.models.VadModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import org.futo.voiceinput.shared.ggml.InferenceCancelledException
+import org.futo.voiceinput.shared.ggml.InvalidModelException
 import org.futo.voiceinput.shared.types.AudioRecognizerListener
 import org.futo.voiceinput.shared.types.InferenceState
 import org.futo.voiceinput.shared.types.Language
 import org.futo.voiceinput.shared.types.MagnitudeState
 import org.futo.voiceinput.shared.types.ModelInferenceCallback
 import org.futo.voiceinput.shared.types.ModelLoader
+import org.futo.voiceinput.shared.ui.MicrophoneDeviceState
 import org.futo.voiceinput.shared.whisper.DecodingConfiguration
 import org.futo.voiceinput.shared.whisper.ModelManager
 import org.futo.voiceinput.shared.whisper.MultiModelRunConfiguration
@@ -41,9 +49,45 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 
+private fun getRecordingDeviceKind(type: Int): String {
+    return when (type) {
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "BUILTIN"
+        AudioDeviceInfo.TYPE_BUILTIN_MIC -> "BUILTIN"
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BLUETOOTH_SCO"
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "BLUETOOTH_A2DP"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET -> "WIRED_HEADSET"
+        AudioDeviceInfo.TYPE_HDMI -> "HDMI"
+        AudioDeviceInfo.TYPE_TELEPHONY -> "TELEPHONY"
+        AudioDeviceInfo.TYPE_DOCK -> "DOCK"
+        AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB_ACCESSORY"
+        AudioDeviceInfo.TYPE_USB_DEVICE -> "USB_DEVICE"
+        AudioDeviceInfo.TYPE_USB_HEADSET -> "USB_HEADSET"
+        AudioDeviceInfo.TYPE_FM_TUNER -> "FM_TUNER"
+        AudioDeviceInfo.TYPE_TV_TUNER -> "TV_TUNER"
+        AudioDeviceInfo.TYPE_LINE_ANALOG -> "LINE_ANALOG"
+        AudioDeviceInfo.TYPE_LINE_DIGITAL -> "LINE_DIGITAL"
+        AudioDeviceInfo.TYPE_IP -> "IP"
+        AudioDeviceInfo.TYPE_BUS -> "BUS"
+        AudioDeviceInfo.TYPE_REMOTE_SUBMIX -> "REMOTE_SUBMIX"
+        AudioDeviceInfo.TYPE_BLE_HEADSET -> "BLE_HEADSET"
+        AudioDeviceInfo.TYPE_HDMI_ARC -> "HDMI_ARC"
+        AudioDeviceInfo.TYPE_HDMI_EARC -> "HDMI_EARC"
+        AudioDeviceInfo.TYPE_DOCK_ANALOG -> "DOCK_ANALOG"
+        else -> "unknown@${type}"
+    }
+}
+
+data class RecordingSettings(
+    val preferBluetoothMic: Boolean,
+    val requestAudioFocus: Boolean,
+    val canExpandSpace: Boolean,
+    val useVADAutoStop: Boolean
+)
+
 data class AudioRecognizerSettings(
     val modelRunConfiguration: MultiModelRunConfiguration,
-    val decodingConfiguration: DecodingConfiguration
+    val decodingConfiguration: DecodingConfiguration,
+    val recordingConfiguration: RecordingSettings
 )
 
 class ModelDoesNotExistException(val models: List<ModelLoader>) : Throwable()
@@ -60,10 +104,93 @@ class AudioRecognizer(
 
     private val modelRunner = MultiModelRunner(modelManager)
 
-    private val floatSamples: FloatBuffer = FloatBuffer.allocate(16000 * 30)
+    private val canExpandSpace = settings.recordingConfiguration.canExpandSpace
+    private val useVAD = settings.recordingConfiguration.useVADAutoStop
+
+    private var floatSamples: FloatBuffer = FloatBuffer.allocate(16000 * 30)
     private var recorderJob: Job? = null
     private var modelJob: Job? = null
     private var loadModelJob: Job? = null
+
+    private var focusRequest: AudioFocusRequest? = null
+
+    private var communicationDevice = "unknown"
+
+    private fun focusAudio() {
+        unfocusAudio()
+
+        if(!settings.recordingConfiguration.requestAudioFocus) return
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                focusRequest =
+                    AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                        .build()
+                audioManager.requestAudioFocus(focusRequest!!)
+            }
+        }catch(e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun unfocusAudio() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                if (focusRequest != null) {
+                    audioManager.abandonAudioFocusRequest(focusRequest!!)
+                }
+                focusRequest = null
+            }
+        }catch(e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun isBluetoothAvailable(): Boolean {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val devices = audioManager.availableCommunicationDevices
+
+                return devices.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                } != null
+            }
+        } catch(_: Exception) {}
+
+        return false
+    }
+
+    private fun setCommunicationDevice(preferBluetoothMic: Boolean): Pair<Boolean, String> {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val devices = audioManager.availableCommunicationDevices
+                val tgtDevice =
+                    devices.firstOrNull { preferBluetoothMic && it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO } ?:
+                    devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC } ?:
+                    devices.firstOrNull { it.type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO  } ?:
+                    devices.first()
+
+                if (!audioManager.setCommunicationDevice(tgtDevice)) {
+                    audioManager.clearCommunicationDevice()
+                    return Pair(false, "")
+                } else {
+                    return Pair(tgtDevice.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO, tgtDevice.productName.toString())
+                }
+            }
+        } catch(_: Exception) {}
+        return Pair(false, "")
+    }
+
+    private fun clearCommunicationDevice() {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager.clearCommunicationDevice()
+        }
+    }
 
     @Throws(ModelDoesNotExistException::class)
     private fun verifyModelsExist() {
@@ -97,6 +224,12 @@ class AudioRecognizer(
 
         modelJob?.cancel()
         isRecording = false
+
+        modelRunner.cancelAll()
+
+        unfocusAudio()
+
+        clearCommunicationDevice()
     }
 
     fun finish() {
@@ -111,14 +244,12 @@ class AudioRecognizer(
 
     fun openPermissionSettings() {
         val packageName = context.packageName
-        val myAppSettings = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse(
-                "package:$packageName"
-            )
+        val micPermissionRequester = Intent()
+        micPermissionRequester.setClassName(context, "org.futo.inputmethod.latin.MicPermissionActivity")
+        micPermissionRequester.setFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         )
-        myAppSettings.addCategory(Intent.CATEGORY_DEFAULT)
-        myAppSettings.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        context.startActivity(myAppSettings)
+        context.startActivity(micPermissionRequester)
 
         cancel()
     }
@@ -141,13 +272,14 @@ class AudioRecognizer(
         }
     }
 
+
     @Throws(SecurityException::class)
     private fun createAudioRecorder(): AudioRecord {
         val recorder = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             16000,
             AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_FLOAT,
+            AudioFormat.ENCODING_PCM_16BIT,
             16000 * 2 * 5
         )
 
@@ -157,8 +289,6 @@ class AudioRecognizer(
             recorder.setPreferredMicrophoneDirection(MicrophoneDirection.MIC_DIRECTION_TOWARDS_USER)
         }
 
-        recorder.startRecording()
-
         return recorder
     }
 
@@ -166,7 +296,19 @@ class AudioRecognizer(
         modelRunner.preload(settings.modelRunConfiguration)
     }
 
-    private suspend fun recordingJob(recorder: AudioRecord, vad: VadModel) {
+    private fun expandSpaceIfAllowed(): Boolean {
+        if(canExpandSpace) {
+            // Allocate an extra 30 seconds
+            val newSampleBuffer = FloatBuffer.allocate(floatSamples.capacity() + 16000 * 30)
+            //Log.d("AudioRecognizer", "Allocating extra space: ${floatSamples.capacity() / 16000} -> ${newSampleBuffer.capacity() / 16000}")
+            newSampleBuffer.put(floatSamples.array(), 0, floatSamples.capacity() - floatSamples.remaining())
+            floatSamples = newSampleBuffer
+            return true
+        }
+        return false
+    }
+
+    private suspend fun recordingJob(recorder: AudioRecord, vad: VadModel?) {
         var hasTalked = false
         var anyNoiseAtAll = false
 
@@ -183,17 +325,17 @@ class AudioRecognizer(
         var numConsecutiveNonSpeech = 0
         var numConsecutiveSpeech = 0
 
-        val samples = FloatArray(1600)
+        val samples = ShortArray(1600)
 
         while (isRecording) {
             yield()
             val nRead = recorder.read(samples, 0, 1600, AudioRecord.READ_BLOCKING)
-
             if (nRead <= 0) break
             yield()
 
-            val isRunningOutOfSpace = floatSamples.remaining() < nRead.coerceAtLeast(1600)
-            val hasNotTalkedRecently = hasTalked && (numConsecutiveNonSpeech > 66)
+            var isRunningOutOfSpace = (floatSamples.remaining() < nRead.coerceAtLeast(1600)) && !expandSpaceIfAllowed()
+
+            val hasNotTalkedRecently = hasTalked && (numConsecutiveNonSpeech > 66) && useVAD
             if (isRunningOutOfSpace || hasNotTalkedRecently) {
                 yield()
                 withContext(Dispatchers.Main) {
@@ -203,34 +345,36 @@ class AudioRecognizer(
             }
 
             // Run VAD
-            var remainingSamples = nRead
-            var offset = 0
-            while (remainingSamples > 0) {
-                if (!vadSampleBuffer.hasRemaining()) {
-                    val isSpeech = vad.isSpeech(vadSampleBuffer.array())
-                    vadSampleBuffer.clear()
-                    vadSampleBuffer.rewind()
+            if(useVAD && vad != null) {
+                var remainingSamples = nRead
+                var offset = 0
+                while (remainingSamples > 0) {
+                    if (!vadSampleBuffer.hasRemaining()) {
+                        val isSpeech = vad.isSpeech(vadSampleBuffer.array())
+                        vadSampleBuffer.clear()
+                        vadSampleBuffer.rewind()
 
-                    if (!isSpeech) {
-                        numConsecutiveNonSpeech++
-                        numConsecutiveSpeech = 0
-                    } else {
-                        numConsecutiveNonSpeech = 0
-                        numConsecutiveSpeech++
+                        if (!isSpeech) {
+                            numConsecutiveNonSpeech++
+                            numConsecutiveSpeech = 0
+                        } else {
+                            numConsecutiveNonSpeech = 0
+                            numConsecutiveSpeech++
+                        }
                     }
-                }
 
-                val samplesToRead = min(min(remainingSamples, 480), vadSampleBuffer.remaining())
-                for (i in 0 until samplesToRead) {
-                    vadSampleBuffer.put(
-                        (samples[offset] * 32768.0).toInt().toShort()
-                    )
-                    offset += 1
-                    remainingSamples -= 1
+                    val samplesToRead = min(min(remainingSamples, 480), vadSampleBuffer.remaining())
+                    for (i in 0 until samplesToRead) {
+                        vadSampleBuffer.put(
+                            samples[offset]
+                        )
+                        offset += 1
+                        remainingSamples -= 1
+                    }
                 }
             }
 
-            floatSamples.put(samples.sliceArray(0 until nRead))
+            floatSamples.put(samples.sliceArray(0 until nRead).map { it.toFloat() / Short.MAX_VALUE.toFloat() }.toFloatArray())
 
             // Don't set hasTalked if the start sound may still be playing, otherwise on some
             // devices the rms just explodes and `hasTalked` is always true
@@ -240,7 +384,7 @@ class AudioRecognizer(
                 numConsecutiveNonSpeech = 0
             }
 
-            val rms = sqrt(samples.sumOf { (it * it).toDouble() } / samples.size).toFloat()
+            val rms = sqrt(samples.sumOf { (it.toFloat() / Short.MAX_VALUE.toFloat()).pow(2).toDouble() } / samples.size).toFloat()
 
             if (startSoundPassed && ((rms > 0.01) || (numConsecutiveSpeech > 8))) {
                 hasTalked = true
@@ -280,14 +424,14 @@ class AudioRecognizer(
                     samples, 0, 1600, AudioRecord.READ_NON_BLOCKING
                 )
                 if (nRead2 > 0) {
-                    if (floatSamples.remaining() < nRead2) {
+                    if (floatSamples.remaining() < nRead2 && !expandSpaceIfAllowed()) {
                         yield()
                         withContext(Dispatchers.Main) {
                             finish()
                         }
                         break
                     }
-                    floatSamples.put(samples.sliceArray(0 until nRead2))
+                    floatSamples.put(samples.sliceArray(0 until nRead2).map { it.toFloat() / Short.MAX_VALUE.toFloat() }.toFloatArray())
                 } else {
                     break
                 }
@@ -302,38 +446,83 @@ class AudioRecognizer(
             .setSpeechDurationMs(150).setSilenceDurationMs(300).build()
     }
 
-    private fun startRecording() {
-        if (isRecording) {
-            throw IllegalStateException("Start recording when already recording")
-        }
+    @Throws(SecurityException::class)
+    private fun createRecorderAndJob(preferBluetoothMic: Boolean): MicrophoneDeviceState {
+        isRecording = false
+        recorder?.stop()
 
-        val recorder = try {
-            createAudioRecorder()
-        } catch (e: SecurityException) {
-            // It's possible we may have lost permission, so let's just ask for permission again
-            requestPermission()
-            return
-        }
+        val bluetoothInfo = setCommunicationDevice(preferBluetoothMic)
 
-        this.recorder = recorder
+        val task = {
+            recorder?.release()
 
-        isRecording = true
+            val recorder = createAudioRecorder()
 
-        recorderJob = lifecycleScope.launch {
-            withContext(Dispatchers.Default) {
-                createVad().use { vad ->
-                    recordingJob(recorder, vad)
+            recorder.startRecording()
+            this.recorder = recorder
+
+            isRecording = true
+
+            recorderJob = lifecycleScope.launch {
+                withContext(Dispatchers.Default) {
+                    if(useVAD) {
+                        createVad().use { vad ->
+                            recordingJob(recorder, vad)
+                        }
+                    } else {
+                        recordingJob(recorder, null)
+                    }
                 }
             }
         }
 
-        loadModelJob = lifecycleScope.launch {
-            withContext(Dispatchers.Default) {
-                preloadModels()
+        if(recorderJob != null) {
+            lifecycleScope.launch {
+                recorderJob?.cancelAndJoin()
+                task()
             }
+        } else {
+            task()
         }
 
-        listener.recordingStarted()
+
+        return MicrophoneDeviceState(
+            bluetoothAvailable = bluetoothInfo.first || isBluetoothAvailable(),
+            bluetoothActive = bluetoothInfo.first,
+            deviceName = bluetoothInfo.second,
+            bluetoothPreferredByUser = settings.recordingConfiguration.preferBluetoothMic,
+            setBluetooth = {
+                listener.recordingStarted(createRecorderAndJob(it))
+            }
+        )
+    }
+
+    private fun startRecording() {
+        val device = try {
+            createRecorderAndJob(settings.recordingConfiguration.preferBluetoothMic)
+        } catch (e: SecurityException) {
+            // It's possible we may have lost permission, so let's just ask for permission again
+            clearCommunicationDevice()
+            requestPermission()
+            return
+        }
+
+        focusAudio()
+
+        listener.recordingStarted(device)
+
+        loadModelJob = lifecycleScope.launch {
+            withContext(Dispatchers.Default) {
+                try {
+                    preloadModels()
+                } catch(_: InvalidModelException) {
+                    withContext(Dispatchers.Main) {
+                        reset()
+                        listener.modelLoadingFailed()
+                    }
+                }
+            }
+        }
     }
 
     private val runnerCallback: ModelInferenceCallback = object : ModelInferenceCallback {
@@ -362,12 +551,17 @@ class AudioRecognizer(
         val floatArray = floatSamples.array().sliceArray(0 until floatSamples.position())
 
         yield()
-        val outputText = modelRunner.run(
-            floatArray,
-            settings.modelRunConfiguration,
-            settings.decodingConfiguration,
-            runnerCallback
-        ).trim()
+        val outputText = try {
+             modelRunner.run(
+                floatArray,
+                settings.modelRunConfiguration,
+                settings.decodingConfiguration,
+                runnerCallback
+            ).trim()
+        }catch(e: InferenceCancelledException) {
+            yield()
+            return
+        }
 
         val text = when {
             isBlankResult(outputText) -> ""

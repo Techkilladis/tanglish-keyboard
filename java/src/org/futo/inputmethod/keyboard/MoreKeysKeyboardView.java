@@ -20,11 +20,16 @@ import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.TouchDelegate;
 import android.view.View;
 import android.view.ViewGroup;
+
+import androidx.annotation.NonNull;
 
 import org.futo.inputmethod.accessibility.AccessibilityUtils;
 import org.futo.inputmethod.accessibility.MoreKeysKeyboardAccessibilityDelegate;
@@ -32,6 +37,7 @@ import org.futo.inputmethod.keyboard.internal.KeyDrawParams;
 import org.futo.inputmethod.latin.R;
 import org.futo.inputmethod.latin.common.Constants;
 import org.futo.inputmethod.latin.common.CoordinateUtils;
+import org.futo.inputmethod.latin.uix.theme.KeyDrawingConfiguration;
 
 /**
  * A view that renders a virtual {@link MoreKeysKeyboard}. It handles rendering of keys and
@@ -41,7 +47,7 @@ public class MoreKeysKeyboardView extends KeyboardView implements MoreKeysPanel 
     private final int[] mCoordinates = CoordinateUtils.newInstance();
 
     private final Drawable mDivider;
-    protected final KeyDetector mKeyDetector;
+    protected final MoreKeysDetector mKeyDetector;
     private Controller mController = EMPTY_CONTROLLER;
     protected KeyboardActionListener mListener;
     private int mOriginX;
@@ -49,6 +55,8 @@ public class MoreKeysKeyboardView extends KeyboardView implements MoreKeysPanel 
     private Key mCurrentKey;
 
     private int mActivePointerId;
+
+    private final float sideAllowance;
 
     protected MoreKeysKeyboardAccessibilityDelegate mAccessibilityDelegate;
 
@@ -67,8 +75,10 @@ public class MoreKeysKeyboardView extends KeyboardView implements MoreKeysPanel 
             mDivider.setAlpha(128);
         }
         moreKeysKeyboardViewAttr.recycle();
-        mKeyDetector = new MoreKeysDetector(getResources().getDimension(
-                R.dimen.config_more_keys_keyboard_slide_allowance));
+
+        sideAllowance = getResources().getDimension(
+                R.dimen.config_more_keys_keyboard_slide_allowance);
+        mKeyDetector = new MoreKeysDetector(sideAllowance);
     }
 
     @Override
@@ -85,14 +95,12 @@ public class MoreKeysKeyboardView extends KeyboardView implements MoreKeysPanel 
 
     @Override
     protected void onDrawKeyTopVisuals(final Key key, final Canvas canvas, final Paint paint,
-            final KeyDrawParams params) {
-        if (!key.isSpacer() || !(key instanceof MoreKeysKeyboard.MoreKeyDivider)
-                || mDivider == null) {
-            super.onDrawKeyTopVisuals(key, canvas, paint, params);
+           final KeyDrawParams params, final KeyDrawingConfiguration kdc,
+                                       final int keyWidth, final int keyHeight) {
+        if (!key.isSpacer() || mDivider == null) {
+            super.onDrawKeyTopVisuals(key, canvas, paint, params, kdc, keyWidth, keyHeight);
             return;
         }
-        final int keyWidth = key.getDrawWidth();
-        final int keyHeight = key.getHeight();
         final int iconWidth = Math.min(mDivider.getIntrinsicWidth(), keyWidth);
         final int iconHeight = mDivider.getIntrinsicHeight();
         final int iconX = (keyWidth - iconWidth) / 2; // Align horizontally center
@@ -103,8 +111,6 @@ public class MoreKeysKeyboardView extends KeyboardView implements MoreKeysPanel 
     @Override
     public void setKeyboard(final Keyboard keyboard) {
         super.setKeyboard(keyboard);
-        mKeyDetector.setKeyboard(
-                keyboard, -getPaddingLeft(), -getPaddingTop() + getVerticalCorrection());
         if (AccessibilityUtils.getInstance().isAccessibilityEnabled()) {
             if (mAccessibilityDelegate == null) {
                 mAccessibilityDelegate = new MoreKeysKeyboardAccessibilityDelegate(
@@ -113,14 +119,22 @@ public class MoreKeysKeyboardView extends KeyboardView implements MoreKeysPanel 
                 mAccessibilityDelegate.setCloseAnnounce(R.string.spoken_close_more_keys_keyboard);
             }
             mAccessibilityDelegate.setKeyboard(keyboard);
+
+            // No vertical correction
+            mKeyDetector.setKeyboard(keyboard, -getPaddingLeft(), -getPaddingTop());
         } else {
             mAccessibilityDelegate = null;
+
+            // With vertical correction
+            mKeyDetector.setKeyboard(
+                    keyboard, -getPaddingLeft(), -getPaddingTop() + getVerticalCorrection());
         }
     }
 
     @Override
     public void showMoreKeysPanel(final View parentView, final Controller controller,
-            final int pointX, final int pointY, final KeyboardActionListener listener) {
+            final int pointX, final int pointY, final KeyboardActionListener listener, final int[] touchOrigin,
+            final boolean strongCaptive) {
         mController = controller;
         mListener = listener;
         final View container = getContainerView();
@@ -138,8 +152,24 @@ public class MoreKeysKeyboardView extends KeyboardView implements MoreKeysPanel 
         container.setX(panelX);
         container.setY(panelY);
 
-        mOriginX = x + container.getPaddingLeft();
-        mOriginY = y + container.getPaddingTop();
+        if(AccessibilityUtils.getInstance().isAccessibilityEnabled()) {
+            mOriginX = (int)container.getX() - CoordinateUtils.x(mCoordinates);
+            mOriginY = (int)container.getY() - CoordinateUtils.y(mCoordinates);
+
+            mKeyDetector.setExtraAllowance(0);
+        } else {
+            mOriginX = CoordinateUtils.x(touchOrigin) - getDefaultCoordX();
+
+            // For basing off of touch position: CoordinateUtils.y(touchOrigin) - container.getMeasuredHeight()
+            // Using container Y instead though
+            mOriginY = (int)container.getY() - CoordinateUtils.y(mCoordinates);
+
+            // If we hit the key too low, keyDetector may not even register the moreKey hit. Need to set extra allowance
+            int touchOriginY = CoordinateUtils.y(touchOrigin) - container.getMeasuredHeight();
+            int extraAllowance = Math.max(0, touchOriginY - mOriginY - (int)(sideAllowance));
+            if(strongCaptive) extraAllowance = Integer.MAX_VALUE;
+            mKeyDetector.setExtraAllowance(extraAllowance);
+        }
         controller.onShowMoreKeysPanel(this);
         final MoreKeysKeyboardAccessibilityDelegate accessibilityDelegate = mAccessibilityDelegate;
         if (accessibilityDelegate != null
@@ -193,6 +223,8 @@ public class MoreKeysKeyboardView extends KeyboardView implements MoreKeysPanel 
      * Performs the specific action for this panel when the user presses a key on the panel.
      */
     protected void onKeyInput(final Key key, final int x, final int y) {
+        dismissMoreKeysPanel();
+
         final int code = key.getCode();
         if (code == Constants.CODE_OUTPUT_TEXT) {
             mListener.onTextInput(mCurrentKey.getOutputText());
@@ -211,6 +243,10 @@ public class MoreKeysKeyboardView extends KeyboardView implements MoreKeysPanel 
         final Key newKey = mKeyDetector.detectHitKey(x, y);
         if (newKey == oldKey) {
             return newKey;
+        } else {
+            if(mAccessibilityDelegate != null && AccessibilityUtils.getInstance().isAccessibilityEnabled() && newKey != null) {
+                mAccessibilityDelegate.onKeyHovered(newKey);
+            }
         }
         // A new key is detected.
         if (oldKey != null) {
@@ -281,17 +317,25 @@ public class MoreKeysKeyboardView extends KeyboardView implements MoreKeysPanel 
         return true;
     }
 
-    /**
-     * {@inheritDoc}
-     */
     @Override
-    public boolean onHoverEvent(final MotionEvent event) {
-        final MoreKeysKeyboardAccessibilityDelegate accessibilityDelegate = mAccessibilityDelegate;
-        if (accessibilityDelegate != null
-                && AccessibilityUtils.getInstance().isTouchExplorationEnabled()) {
-            return accessibilityDelegate.onHoverEvent(event);
+    public boolean dispatchHoverEvent(MotionEvent event) {
+        return (mAccessibilityDelegate != null && AccessibilityUtils.getInstance().isTouchExplorationEnabled() && mAccessibilityDelegate.dispatchHoverEvent(event))
+                || super.dispatchHoverEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return (mAccessibilityDelegate != null && AccessibilityUtils.getInstance().isTouchExplorationEnabled() && mAccessibilityDelegate.dispatchKeyEvent(event))
+                || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onFocusChanged(boolean gainFocus, int direction,
+                               Rect previouslyFocusedRect) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+        if(mAccessibilityDelegate != null && AccessibilityUtils.getInstance().isTouchExplorationEnabled()) {
+            mAccessibilityDelegate.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
         }
-        return super.onHoverEvent(event);
     }
 
     private View getContainerView() {
@@ -302,6 +346,36 @@ public class MoreKeysKeyboardView extends KeyboardView implements MoreKeysPanel 
     public void showInParent(final ViewGroup parentView) {
         removeFromParent();
         parentView.addView(getContainerView());
+
+        if(mAccessibilityDelegate != null && AccessibilityUtils.getInstance().isTouchExplorationEnabled()) {
+            parentView.setTouchDelegate(new MyTouchDelegate(parentView, getContainerView()));
+        }
+    }
+
+    class MyTouchDelegate extends TouchDelegate {
+        public MyTouchDelegate(View parentView, View delegateView) {
+            super(new Rect(Integer.MIN_VALUE / 2,  Integer.MIN_VALUE / 2, Integer.MAX_VALUE / 2 - 1, Integer.MAX_VALUE / 2 - 1), delegateView);
+        }
+
+        @Override
+        public boolean onTouchExplorationHoverEvent(@NonNull MotionEvent event) {
+            MotionEvent copy = MotionEvent.obtain(event);
+            copy.offsetLocation(-getContainerView().getX(), -getContainerView().getY());
+
+            // Dismiss the panel if we exit outside of the range
+            if(copy.getAction() == MotionEvent.ACTION_HOVER_EXIT) {
+                if (mKeyDetector.detectHitKey(
+                        (int)copy.getX(),
+                        (int)copy.getY()
+                ) == null) {
+                    dismissMoreKeysPanel();
+                }
+
+                return true;
+            } else {
+                return MoreKeysKeyboardView.this.dispatchHoverEvent(copy);
+            }
+        }
     }
 
     @Override
@@ -310,6 +384,7 @@ public class MoreKeysKeyboardView extends KeyboardView implements MoreKeysPanel 
         final ViewGroup currentParent = (ViewGroup)containerView.getParent();
         if (currentParent != null) {
             currentParent.removeView(containerView);
+            currentParent.setTouchDelegate(null);
         }
     }
 

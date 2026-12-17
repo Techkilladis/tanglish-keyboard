@@ -15,55 +15,40 @@
 -->
 
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-     package="org.futo.inputmethod.latin"
-     android:versionCode="30">
-
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-    <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION"/>
-    <uses-permission android:name="android.permission.GET_ACCOUNTS"/>
-    <uses-permission android:name="android.permission.READ_CONTACTS"/>
-    <uses-permission android:name="android.permission.READ_PROFILE"/>
-    <uses-permission android:name="android.permission.READ_SYNC_SETTINGS"/>
-    <uses-permission android:name="android.permission.READ_SYNC_STATS"/>
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!--<uses-permission android:name="android.permission.READ_PROFILE"/>--> <!-- ? -->
     <uses-permission android:name="android.permission.READ_USER_DICTIONARY"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-    <uses-permission android:name="android.permission.USE_CREDENTIALS"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
-    <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS"/>
     <uses-permission android:name="android.permission.WRITE_USER_DICTIONARY"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
 
-    <!-- A signature-protected permission to ask AOSP Keyboard to close the software keyboard.
-                 To use this, add the following line into calling application's AndroidManifest.xml
-         <pre>
-                      {@code
-         <uses-permission android:name="org.futo.inputmethod.latin.HIDE_SOFT_INPUT"/>
-                      }
-         </pre>
-                      then call {@link android.content.Context#sendBroadcast(Intent)} as follows:
-         <pre>
-                      {@code
-                      sendBroadcast(new Intent("org.futo.inputmethod.latin.HIDE_SOFT_INPUT")
-                              .setPackage("org.futo.inputmethod.latin"));
-                      }
-         </pre> -->
-    <permission android:name="org.futo.inputmethod.latin.HIDE_SOFT_INPUT"
-         android:protectionLevel="signature"/>
+    <!-- For clipboard manager reading screenshots -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"
+        android:minSdkVersion="33" />
+
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove"/>
 
     <application android:label="@string/english_ime_name"
          android:icon="@mipmap/ic_launcher"
          android:roundIcon="@mipmap/ic_launcher_round"
          android:supportsRtl="true"
          android:allowBackup="true"
-         android:defaultToDeviceProtectedStorage="true"
-         android:directBootAware="true"
+         android:largeHeap="true"
+         android:enableOnBackInvokedCallback="true"
          android:name=".CrashLoggingApplication">
 
         <!-- Services -->
         <service android:name=".LatinIME"
              android:label="@string/english_ime_name"
              android:permission="android.permission.BIND_INPUT_METHOD"
+             android:directBootAware="true"
              android:exported="true">
             <intent-filter>
                 <action android:name="android.view.InputMethod"/>
@@ -72,6 +57,7 @@
                  android:resource="@xml/method"/>
         </service>
 
+        <!--
         <service android:name=".spellcheck.AndroidSpellCheckerService"
              android:label="@string/spell_checker_service_name"
              android:permission="android.permission.BIND_TEXT_SERVICE"
@@ -82,19 +68,16 @@
             <meta-data android:name="android.view.textservice.scs"
                  android:resource="@xml/spellchecker"/>
         </service>
-
-        <service android:name="org.futo.inputmethod.dictionarypack.DictionaryService"
-             android:label="@string/dictionary_service_name">
-        </service>
+        -->
 
         <!-- Activities -->
         <activity android:name=".uix.settings.SettingsActivity"
              android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
-             android:label="@string/english_ime_name"
              android:icon="@mipmap/ic_launcher"
              android:roundIcon="@mipmap/ic_launcher_round"
              android:launchMode="singleTask"
              android:noHistory="false"
+             android:configChanges="orientation|screenLayout|screenSize|keyboardHidden|keyboard|uiMode|density"
              android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -102,13 +85,47 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".uix.voiceinput.downloader.DownloadActivity"
-            android:exported="false"
-            android:label="@string/model_downloader"
-            android:clearTaskOnLaunch="true"
+
+        <activity android:name=".uix.settings.VoiceInputSwitchActivity"
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
+            android:noHistory="false"
+            android:configChanges="orientation|screenLayout|screenSize|keyboardHidden|keyboard|uiMode|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.futo.inputmethod.latin.action.VoiceInputSwitch" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".uix.ImportResourceActivity"
+            android:label="@string/language_settings_import_dictionary_or_model"
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:launchMode="singleTask"
+            android:noHistory="false"
+            android:configChanges="orientation|screenLayout|screenSize|keyboardHidden|keyboard|uiMode|density"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+
+                <data android:scheme="content"/>
+                <data android:host="*"/>
+
+                <data android:mimeType="application/octet-stream"/>
+                <data android:mimeType="application/dict"/>
+                <data android:mimeType="application/bin"/>
+                <data android:mimeType="application/gguf"/>
+            </intent-filter>
+
+        </activity>
 
         <activity android:name=".permissions.PermissionsActivity"
              android:theme="@android:style/Theme.Translucent.NoTitleBar"
@@ -119,34 +136,11 @@
         <activity android:name=".spellcheck.SpellCheckerSettingsActivity"
              android:theme="@style/platformSettingsTheme"
              android:label="@string/android_spell_checker_settings"
-             android:exported="true">
+             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
             </intent-filter>
         </activity>
-
-        <activity android:name="org.futo.inputmethod.dictionarypack.DictionarySettingsActivity"
-             android:theme="@style/platformSettingsTheme"
-             android:label="@string/dictionary_settings_title"
-             android:uiOptions="splitActionBarWhenNarrow"
-             android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-            </intent-filter>
-        </activity>
-
-        <activity android:name="org.futo.inputmethod.dictionarypack.DownloadOverMeteredDialog"
-             android:theme="@style/platformActivityTheme"
-             android:label="@string/dictionary_install_over_metered_network_prompt"
-             android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-            </intent-filter>
-        </activity>
-
-        <!-- Unexported activity used for tests. -->
-        <activity android:name=".settings.TestFragmentActivity"
-             android:exported="false"/>
 
         <!-- Broadcast receivers -->
         <receiver android:name="SystemBroadcastReceiver"
@@ -159,38 +153,77 @@
             </intent-filter>
         </receiver>
 
-        <receiver android:name="DictionaryPackInstallBroadcastReceiver"
-             android:exported="false">
-            <intent-filter>
-                <action android:name="org.futo.inputmethod.dictionarypack.aosp.UNKNOWN_CLIENT"/>
-            </intent-filter>
-        </receiver>
+        <!--
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="specialUse"
+            tools:node="merge">
 
-        <receiver android:name="org.futo.inputmethod.dictionarypack.EventHandler"
-             android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.DOWNLOAD_COMPLETE"/>
-                <action android:name="android.intent.action.DATE_CHANGED"/>
-                <action android:name="org.futo.inputmethod.dictionarypack.aosp.UPDATE_NOW"/>
-                <action android:name="org.futo.inputmethod.dictionarypack.aosp.INIT_AND_UPDATE_NOW"/>
-            </intent-filter>
-        </receiver>
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Neural network model training"/>
 
-        <!-- Broadcast receiver for AccountManager#LOGIN_ACCOUNTS_CHANGED_ACTION. -->
-        <receiver android:name=".accounts.AccountsChangedReceiver"
-             android:exported="true">
+        </service>
+        -->
+        <activity
+            android:name=".payment.PaymentCompleteActivity"
+            android:exported="true"
+            android:label="@string/payment_screen_payment_complete_title"
+            android:clearTaskOnLaunch="false"
+            android:launchMode="singleInstance"
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
             <intent-filter>
-                <action android:name="android.accounts.LOGIN_ACCOUNTS_CHANGED"/>
-            </intent-filter>
-        </receiver>
+                <action android:name="android.intent.action.VIEW" />
 
-        <!-- Content providers -->
-        <provider android:name="org.futo.inputmethod.dictionarypack.DictionaryProvider"
-             android:grantUriPermissions="true"
-             android:exported="false"
-             android:authorities="@string/authority"
-             android:multiprocess="false"
-             android:label="@string/dictionary_provider_name">
-        </provider>
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="futo-voice-input" />
+                <data android:scheme="futo-keyboard" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".MicPermissionActivity"
+            android:clearTaskOnLaunch="false"
+            android:launchMode="standard"
+            android:noHistory="true"
+            android:configChanges="orientation|screenLayout|screenSize|keyboardHidden|keyboard|uiMode|density"
+            android:theme="@style/Theme.TextEditPopup" />
+
+        <activity
+            android:name=".uix.TextEditPopupActivity"
+            android:exported="true"
+            android:label="@string/settings_try_typing_here"
+            android:clearTaskOnLaunch="false"
+            android:launchMode="standard"
+            android:noHistory="true"
+            android:configChanges="orientation|screenLayout|screenSize|keyboardHidden|keyboard|uiMode|density"
+            android:process=":texteditpopup"
+            android:theme="@style/Theme.TextEditPopup" />
+
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            tools:node="remove"
+            tools:ignore="MissingClass" />
+
+        <provider
+            android:authorities="${applicationId}.font"
+            android:name=".content.KbContentProvider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <provider
+            android:authorities="${applicationId}.clipboard"
+            android:name=".uix.actions.clipboard.ClipboardProvider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
+
+    <!-- To query enabled input methods for voice IME detection -->
+    <queries>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
+    </queries>
 </manifest>

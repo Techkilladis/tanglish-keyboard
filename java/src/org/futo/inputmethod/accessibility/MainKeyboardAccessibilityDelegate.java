@@ -18,10 +18,8 @@ package org.futo.inputmethod.accessibility;
 
 import android.content.Context;
 import android.graphics.Rect;
-import android.os.SystemClock;
 import android.util.Log;
 import android.util.SparseIntArray;
-import android.view.MotionEvent;
 
 import org.futo.inputmethod.keyboard.Key;
 import org.futo.inputmethod.keyboard.KeyDetector;
@@ -30,7 +28,6 @@ import org.futo.inputmethod.keyboard.KeyboardId;
 import org.futo.inputmethod.keyboard.MainKeyboardView;
 import org.futo.inputmethod.keyboard.PointerTracker;
 import org.futo.inputmethod.latin.R;
-import org.futo.inputmethod.latin.utils.SubtypeLocaleUtils;
 
 /**
  * This class represents a delegate that can be registered in {@link MainKeyboardView} to enhance
@@ -87,7 +84,7 @@ public final class MainKeyboardAccessibilityDelegate
             return;
         }
         // Announce the language name only when the language is changed.
-        if (lastKeyboard == null || !keyboard.mId.mSubtype.equals(lastKeyboard.mId.mSubtype)) {
+        if (lastKeyboard == null || !keyboard.mId.mLocale.equals(lastKeyboard.mId.mLocale)) {
             announceKeyboardLanguage(keyboard);
             return;
         }
@@ -119,8 +116,7 @@ public final class MainKeyboardAccessibilityDelegate
      * @param keyboard The new keyboard.
      */
     private void announceKeyboardLanguage(final Keyboard keyboard) {
-        final String languageText = SubtypeLocaleUtils.getSubtypeDisplayNameInSystemLocale(
-                keyboard.mId.mSubtype.getRawSubtype());
+        final String languageText = keyboard.mId.mLocale.getDisplayName(); // TODO: Verify this is correct
         sendWindowStateChanged(languageText);
     }
 
@@ -192,6 +188,9 @@ public final class MainKeyboardAccessibilityDelegate
         case KeyboardId.ELEMENT_PHONE_SYMBOLS:
             resId = R.string.spoken_description_mode_phone_shift;
             break;
+        case KeyboardId.ELEMENT_NUMBER:
+            resId = R.string.spoken_description_mode_digits;
+            break;
         default:
             return;
         }
@@ -223,71 +222,11 @@ public final class MainKeyboardAccessibilityDelegate
     }
 
     @Override
-    protected void onHoverEnterTo(final Key key) {
-        final int x = key.getHitBox().centerX();
-        final int y = key.getHitBox().centerY();
-        if (DEBUG_HOVER) {
-            Log.d(TAG, "onHoverEnterTo: key=" + key
-                    + " inIgnoreBounds=" + mBoundsToIgnoreHoverEvent.contains(x, y));
-        }
-        if (mBoundsToIgnoreHoverEvent.contains(x, y)) {
-            return;
-        }
-        // This hover enter event points to the key that isn't in the ignoring region.
-        // Further hover events should be handled.
-        mBoundsToIgnoreHoverEvent.setEmpty();
-        super.onHoverEnterTo(key);
-    }
-
-    @Override
-    protected void onHoverExitFrom(final Key key) {
-        final int x = key.getHitBox().centerX();
-        final int y = key.getHitBox().centerY();
-        if (DEBUG_HOVER) {
-            Log.d(TAG, "onHoverExitFrom: key=" + key
-                    + " inIgnoreBounds=" + mBoundsToIgnoreHoverEvent.contains(x, y));
-        }
-        super.onHoverExitFrom(key);
-    }
-
-    @Override
     public void performLongClickOn(final Key key) {
         if (DEBUG_HOVER) {
             Log.d(TAG, "performLongClickOn: key=" + key);
         }
         final PointerTracker tracker = PointerTracker.getPointerTracker(HOVER_EVENT_POINTER_ID);
-        final long eventTime = SystemClock.uptimeMillis();
-        final int x = key.getHitBox().centerX();
-        final int y = key.getHitBox().centerY();
-        final MotionEvent downEvent = MotionEvent.obtain(
-                eventTime, eventTime, MotionEvent.ACTION_DOWN, x, y, 0 /* metaState */);
-        // Inject a fake down event to {@link PointerTracker} to handle a long press correctly.
-        tracker.processMotionEvent(downEvent, mKeyDetector);
-        downEvent.recycle();
-        // Invoke {@link PointerTracker#onLongPressed()} as if a long press timeout has passed.
-        tracker.onLongPressed();
-        // If {@link Key#hasNoPanelAutoMoreKeys()} is true (such as "0 +" key on the phone layout)
-        // or a key invokes IME switcher dialog, we should just ignore the next
-        // {@link #onRegisterHoverKey(Key,MotionEvent)}. It can be determined by whether
-        // {@link PointerTracker} is in operation or not.
-        if (tracker.isInOperation()) {
-            // This long press shows a more keys keyboard and further hover events should be
-            // handled.
-            mBoundsToIgnoreHoverEvent.setEmpty();
-            return;
-        }
-        // This long press has handled at {@link MainKeyboardView#onLongPress(PointerTracker)}.
-        // We should ignore further hover events on this key.
-        mBoundsToIgnoreHoverEvent.set(key.getHitBox());
-        if (key.hasNoPanelAutoMoreKey()) {
-            // This long press has registered a code point without showing a more keys keyboard.
-            // We should talk back the code point if possible.
-            final int codePointOfNoPanelAutoMoreKey = key.getMoreKeys()[0].mCode;
-            final String text = KeyCodeDescriptionMapper.getInstance().getDescriptionForCodePoint(
-                    mKeyboardView.getContext(), codePointOfNoPanelAutoMoreKey);
-            if (text != null) {
-                sendWindowStateChanged(text);
-            }
-        }
+        mKeyboardView.showMoreKeysKeyboard(key, tracker);
     }
 }

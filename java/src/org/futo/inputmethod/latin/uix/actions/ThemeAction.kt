@@ -1,66 +1,52 @@
 package org.futo.inputmethod.latin.uix.actions
 
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import org.futo.inputmethod.latin.R
 import org.futo.inputmethod.latin.uix.Action
 import org.futo.inputmethod.latin.uix.ActionWindow
-import org.futo.inputmethod.latin.uix.KeyboardManagerForAction
-import org.futo.inputmethod.latin.uix.theme.ThemeOptionKeys
-import org.futo.inputmethod.latin.uix.theme.ThemeOptions
+import org.futo.inputmethod.latin.uix.isDirectBootUnlocked
+import org.futo.inputmethod.latin.uix.settings.SettingsActivity
 import org.futo.inputmethod.latin.uix.theme.selector.ThemePicker
 
 val ThemeAction = Action(
-    icon = R.drawable.eye,
-    name = R.string.theme_switcher_action_title,
+    icon = R.drawable.themes,
+    name = R.string.action_theme_switcher_title,
     simplePressImpl = null,
+    canShowKeyboard = true,
     windowImpl = { manager, _ ->
-        object : ActionWindow {
+        object : ActionWindow() {
+            override val onlyShowAboveKeyboard: Boolean = true
+
             @Composable
             override fun windowName(): String {
-                return stringResource(R.string.theme_switcher_action_title)
+                return stringResource(R.string.action_theme_switcher_title)
             }
 
             @Composable
-            override fun WindowContents() {
+            override fun WindowContents(keyboardShown: Boolean) {
                 val context = LocalContext.current
+                val resources = LocalResources.current
+                val openSettingsLambda = {
+                    if(context.isDirectBootUnlocked && !manager.isDeviceLocked()) {
+                        SettingsActivity.openToNavDest(context, "themes")
+                    } else {
+                        val toast = Toast.makeText(
+                            context,
+                            resources.getString(R.string.action_clipboard_manager_error_device_locked_title),
+                            Toast.LENGTH_SHORT
+                        )
 
-                ThemePicker { manager.updateTheme(it) }
-                /*
-                LazyColumn(
-                    modifier = Modifier
-                        .padding(8.dp, 0.dp)
-                        .fillMaxWidth()
-                )
-                {
-                    items(ThemeOptionKeys.count()) {
-                        val key = ThemeOptionKeys[it]
-                        val themeOption = ThemeOptions[key]
-                        if (themeOption != null && themeOption.available(context)) {
-                            Button(onClick = {
-                                manager.updateTheme(
-                                    themeOption
-                                )
-                            }) {
-                                Text(stringResource(themeOption.name))
-                            }
-                        }
+                        toast.show()
+
                     }
                 }
 
-                 */
-            }
-
-            override fun close() {
-
+                ThemePicker({ openSettingsLambda() }, openSettingsLambda)
             }
         }
     }

@@ -48,6 +48,7 @@
         <item name="spacebarBackground">@drawable/btn_keyboard_spacebar_lxx_light</item>
         <item name="keyTextColor">@color/key_text_color_lxx_light</item>
         <item name="keyTextInactivatedColor">@color/key_text_inactive_color_lxx_light</item>
+        <item name="keyPressedTextColor">@color/key_text_color_lxx_light</item>
         <item name="functionalTextColor">@color/key_functional_text_color_lxx_light</item>
         <item name="keyHintLetterColor">@color/key_hint_letter_color_lxx_light</item>
         <item name="keyHintLabelColor">@color/key_text_inactive_color_lxx_light</item>
@@ -120,6 +121,7 @@
         <item name="divider">@drawable/more_keys_divider</item>
         <item name="keyTypeface">normal</item>
         <item name="verticalCorrection">@dimen/config_more_keys_keyboard_vertical_correction_holo</item>
+        <item name="isMoreKey">true</item>
     </style>
     <style
         name="MoreKeysKeyboardView.LXX_Light.Action"
@@ -129,6 +131,7 @@
         <item name="keyBackground">@drawable/btn_keyboard_key_popup_action_lxx_light</item>
         <item name="divider">@null</item>
         <item name="keyLabelFlags">keepBackgroundAspectRatio</item>
+        <item name="isAction">true</item>
     </style>
     <style
         name="SuggestionStripView.LXX_Light"

@@ -34,6 +34,8 @@ public class KeyboardParams {
     public KeyboardId mId;
     public int mThemeId;
 
+    public boolean mIsMainKeyboard = true;
+
     /** Total height and width of the keyboard, including the paddings and keys */
     public int mOccupiedHeight;
     public int mOccupiedWidth;
@@ -73,9 +75,7 @@ public class KeyboardParams {
     @Nonnull
     public final KeyboardIconsSet mIconsSet = new KeyboardIconsSet();
     @Nonnull
-    public final KeyboardTextsSet mTextsSet = new KeyboardTextsSet();
-    @Nonnull
-    public final KeyStylesSet mKeyStyles = new KeyStylesSet(mTextsSet);
+    public KeyboardTextsSet mTextsSet = new KeyboardTextsSet();
 
     @Nonnull
     private final UniqueKeysCache mUniqueKeysCache;
@@ -85,6 +85,7 @@ public class KeyboardParams {
     public int mMostCommonKeyWidth = 0;
 
     public boolean mProximityCharsCorrectionEnabled;
+    public boolean mAutoShift;
 
     @Nonnull
     public final TouchPositionCorrection mTouchPositionCorrection =
@@ -131,15 +132,12 @@ public class KeyboardParams {
         if (key.getCode() == Constants.CODE_SHIFT) {
             mShiftKeys.add(key);
         }
-        if (key.altCodeWhileTyping()) {
+        if (key.getAltCodeWhileTyping()) {
             mAltCodeKeysWhileTyping.add(key);
         }
     }
 
     public void removeRedundantMoreKeys() {
-        if (mAllowRedundantMoreKeys) {
-            return;
-        }
         final MoreKeySpec.LettersOnBaseLayout lettersOnBaseLayout =
                 new MoreKeySpec.LettersOnBaseLayout();
         for (final Key key : mSortedKeys) {
@@ -148,7 +146,7 @@ public class KeyboardParams {
         final ArrayList<Key> allKeys = new ArrayList<>(mSortedKeys);
         mSortedKeys.clear();
         for (final Key key : allKeys) {
-            final Key filteredKey = Key.removeRedundantMoreKeys(key, lettersOnBaseLayout);
+            final Key filteredKey = Key.removeRedundantMoreKeys(key, lettersOnBaseLayout, mAllowRedundantMoreKeys);
             mSortedKeys.add(mUniqueKeysCache.getUniqueKey(filteredKey));
         }
     }

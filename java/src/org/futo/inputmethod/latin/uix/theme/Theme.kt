@@ -1,62 +1,51 @@
 package org.futo.inputmethod.latin.uix.theme
 
-import android.app.Activity
 import android.content.Context
+import android.graphics.Typeface
 import android.os.Build
-import android.view.WindowManager
-import androidx.compose.material3.ColorScheme
+import android.text.TextPaint
+import android.view.View
+import android.view.Window
+import androidx.annotation.ColorInt
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
+import androidx.compose.ui.text.font.FontFamily
+import org.futo.inputmethod.latin.uix.KeyboardColorScheme
+import org.futo.inputmethod.latin.uix.LocalKeyboardScheme
+import org.futo.inputmethod.latin.uix.THEME_KEY
+import org.futo.inputmethod.latin.uix.actions.compatEmojiTypeface
+import org.futo.inputmethod.latin.uix.findActivity
+import org.futo.inputmethod.latin.uix.settings.useDataStoreValue
+import kotlin.math.sqrt
 
-val DarkColorScheme = darkColorScheme(
-    primary = Slate600,
-    onPrimary = Slate50,
-
-    primaryContainer = Slate700,
-    onPrimaryContainer = Slate50,
-
-    secondary = Slate700,
-    onSecondary = Slate50,
-
-    secondaryContainer = Slate600,
-    onSecondaryContainer = Slate50,
-
-    tertiary = Stone700,
-    onTertiary = Stone50,
-
-    tertiaryContainer = Stone600,
-    onTertiaryContainer = Stone50,
-
-    background = Slate900,
-    onBackground = Slate50,
-
-    surface = Slate800,
-    onSurface = Slate50,
-
-    outline = Slate300,
-
-    surfaceVariant = Slate800,
-    onSurfaceVariant = Slate300
-)
-
-fun applyWindowColors(context: Context, backgroundColor: Color) {
-    val window = (context as Activity).window
-    val color = backgroundColor.copy(alpha = 0.75f).toArgb()
-
-    window.statusBarColor = color
+fun applyWindowColors(window: Window, @ColorInt color: Int, statusBar: Boolean) {
+    if(statusBar) {
+        window.statusBarColor = color
+    }
     window.navigationBarColor = color
 
-    window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+    if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val view = window.decorView
+        val uiFlags = view.systemUiVisibility
+
+        val luminance = sqrt(
+            0.299 * android.graphics.Color.red(color) / 255.0
+                    + 0.587 * android.graphics.Color.green(color) / 255.0
+                    + 0.114 * android.graphics.Color.blue(color) / 255.0
+        )
+
+        if (luminance > 0.5 && color != android.graphics.Color.TRANSPARENT) {
+            view.systemUiVisibility = uiFlags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        } else {
+            view.systemUiVisibility = uiFlags and (View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv())
+        }
+    }
 }
 
 @Composable
@@ -64,15 +53,73 @@ fun StatusBarColorSetter() {
     val backgroundColor = MaterialTheme.colorScheme.background
     val context = LocalContext.current
     LaunchedEffect(backgroundColor) {
-        applyWindowColors(context, backgroundColor)
+        applyWindowColors(findActivity(context)!!.window, backgroundColor.toArgb(), statusBar = false)
+    }
+}
+
+val LocalCompatEmojiFamily = compositionLocalOf<FontFamily?> { null }
+val LocalCompatEmojiTypeface = compositionLocalOf<Typeface?> { null }
+
+private var systemPaint = TextPaint().apply {
+    typeface = Typeface.DEFAULT
+    textSize = 64f
+}
+private var compatPaint = TextPaint().apply {
+    textSize = 64f
+}
+private var compatCache = mutableMapOf<String, Int>()
+private fun putCompatCache(emoji: String, compatTypeface: Typeface?): Int {
+    compatPaint.typeface = compatTypeface
+
+    return when {
+        systemPaint.hasGlyph(emoji) -> 0
+        compatPaint.hasGlyph(emoji) -> 1
+        else -> 2
+    }
+}
+fun emojiNeedsCompat(emoji: String, compatTypeface: Typeface?): Boolean =
+    compatCache.getOrPut(emoji) { putCompatCache(emoji, compatTypeface) } == 1
+fun emojiShouldShow(emoji: String, compatTypeface: Typeface?): Boolean =
+    compatCache.getOrPut(emoji) { putCompatCache(emoji, compatTypeface) } != 2
+
+@Composable
+fun UixThemeWrapper(colorScheme: KeyboardColorScheme, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val emojiTypeface = remember { context.compatEmojiTypeface }
+    val emojiFamily = remember(emojiTypeface) { emojiTypeface?.let { FontFamily(it) } }
+    CompositionLocalProvider(
+        LocalKeyboardScheme provides colorScheme,
+        LocalCompatEmojiFamily provides emojiFamily,
+        LocalCompatEmojiTypeface provides emojiTypeface
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme.base,
+            content = content,
+        )
+    }
+}
+
+fun ThemeOption?.ensureAvailable(context: Context): ThemeOption? {
+    return if(this == null) {
+        null
+    } else {
+        if(!this.available(context)) {
+            null
+        } else {
+            this
+        }
     }
 }
 
 @Composable
-fun UixThemeWrapper(colorScheme: ColorScheme, content: @Composable () -> Unit) {
-    MaterialTheme(
-            colorScheme = colorScheme,
-            typography = Typography,
-            content = content,
-    )
+fun UixThemeAuto(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+
+    val themeIdx = useDataStoreValue(THEME_KEY)
+
+    val theme: ThemeOption = getThemeOption(context, themeIdx).orDefault(context)
+
+    val colors = remember(theme.key) { theme.obtainColors(context) }
+
+    UixThemeWrapper(colorScheme = colors, content)
 }

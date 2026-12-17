@@ -26,42 +26,55 @@ import android.view.inputmethod.EditorInfo;
 
 import androidx.annotation.NonNull;
 
+import org.futo.inputmethod.engine.IMEInterface;
+import org.futo.inputmethod.engine.IMEManager;
+import org.futo.inputmethod.engine.StateHint;
 import org.futo.inputmethod.event.Event;
-import org.futo.inputmethod.keyboard.KeyboardLayoutSet.KeyboardLayoutSetException;
-import org.futo.inputmethod.keyboard.emoji.EmojiPalettesView;
+import org.futo.inputmethod.keyboard.internal.KeyboardLayoutElement;
 import org.futo.inputmethod.keyboard.internal.KeyboardState;
 import org.futo.inputmethod.keyboard.internal.KeyboardTextsSet;
+import org.futo.inputmethod.keyboard.internal.SwitchActions;
 import org.futo.inputmethod.latin.InputView;
 import org.futo.inputmethod.latin.LatinIME;
 import org.futo.inputmethod.latin.LatinIMELegacy;
 import org.futo.inputmethod.latin.R;
 import org.futo.inputmethod.latin.RichInputMethodManager;
+import org.futo.inputmethod.latin.RichInputMethodSubtype;
+import org.futo.inputmethod.latin.Subtypes;
+import org.futo.inputmethod.latin.SwipeDecoderDictionary;
 import org.futo.inputmethod.latin.WordComposer;
-import org.futo.inputmethod.latin.define.ProductionFlags;
+import org.futo.inputmethod.latin.common.Constants;
+import org.futo.inputmethod.latin.settings.LongPressKeySettings;
 import org.futo.inputmethod.latin.settings.Settings;
 import org.futo.inputmethod.latin.settings.SettingsValues;
-import org.futo.inputmethod.latin.utils.CapsModeUtils;
 import org.futo.inputmethod.latin.utils.LanguageOnSpacebarUtils;
-import org.futo.inputmethod.latin.utils.RecapitalizeStatus;
-import org.futo.inputmethod.latin.utils.ResourceUtils;
 import org.futo.inputmethod.latin.utils.ScriptUtils;
+import org.futo.inputmethod.v2keyboard.ComputedKeyboardSize;
+import org.futo.inputmethod.v2keyboard.KeyboardLayoutSetKt;
+import org.futo.inputmethod.v2keyboard.KeyboardLayoutSetV2;
+import org.futo.inputmethod.v2keyboard.KeyboardLayoutSetV2Params;
+import org.futo.inputmethod.v2keyboard.KeyboardSizingCalculator;
+
+import java.util.List;
+import java.util.Locale;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
-public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
+public final class KeyboardSwitcher implements SwitchActions {
     private static final String TAG = KeyboardSwitcher.class.getSimpleName();
 
     private InputView mCurrentInputView;
     private View mMainKeyboardFrame;
     private MainKeyboardView mKeyboardView;
-    private EmojiPalettesView mEmojiPalettesView;
     private LatinIMELegacy mLatinIMELegacy;
     private RichInputMethodManager mRichImm;
     private boolean mIsHardwareAcceleratedDrawingEnabled;
 
     public KeyboardState mState;
 
-    private KeyboardLayoutSet mKeyboardLayoutSet;
+    private KeyboardLayoutSetV2 mKeyboardLayoutSet;
+    private StateHint mStateHint;
     // TODO: The following {@link KeyboardTextsSet} should be in {@link KeyboardLayoutSet}.
     private final KeyboardTextsSet mKeyboardTextsSet = new KeyboardTextsSet();
 
@@ -93,8 +106,9 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         final boolean themeUpdated = updateKeyboardThemeAndContextThemeWrapper(
                 displayContext, KeyboardTheme.getKeyboardTheme(displayContext /* context */));
         if (themeUpdated && mKeyboardView != null) {
-            ((LatinIME)mLatinIMELegacy.getInputMethodService()).updateLegacyView(onCreateInputView(
+            mLatinIMELegacy.getLatinIME().updateLegacyView(onCreateInputView(
                     displayContext, mIsHardwareAcceleratedDrawingEnabled));
+            mLatinIMELegacy.updateMainKeyboardViewSettings();
         }
     }
 
@@ -109,7 +123,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
                 || !mThemeContext.getResources().equals(context.getResources())) {
             mKeyboardTheme = keyboardTheme;
             mThemeContext = new ContextThemeWrapper(context, keyboardTheme.mStyleId);
-            KeyboardLayoutSet.onKeyboardThemeChanged();
+            KeyboardLayoutSetV2.onKeyboardThemeChanged(context);
             themeSwitchPending = false;
             return true;
         }
@@ -117,25 +131,81 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     }
 
     public void loadKeyboard(final EditorInfo editorInfo, final SettingsValues settingsValues,
-            final int currentAutoCapsState, final int currentRecapitalizeState) {
-        final KeyboardLayoutSet.Builder builder = new KeyboardLayoutSet.Builder(
-                mThemeContext, editorInfo);
+            final int currentAutoCapsState) {
+
         final Resources res = mThemeContext.getResources();
-        final int keyboardWidth = ResourceUtils.getDefaultKeyboardWidth(res);
-        final int keyboardHeight = ResourceUtils.getKeyboardHeight(res, settingsValues);
-        builder.setKeyboardGeometry(keyboardWidth, keyboardHeight);
-        builder.setSubtype(mRichImm.getCurrentSubtype());
-        builder.setVoiceInputKeyEnabled(settingsValues.mShowsVoiceInputKey);
-        builder.setLanguageSwitchKeyEnabled(mLatinIMELegacy.shouldShowLanguageSwitchKey());
-        builder.setSplitLayoutEnabledByUser(ProductionFlags.IS_SPLIT_KEYBOARD_SUPPORTED
-                && settingsValues.mIsSplitKeyboardEnabled);
-        mKeyboardLayoutSet = builder.build();
-        try {
-            mState.onLoadKeyboard(currentAutoCapsState, currentRecapitalizeState);
-            mKeyboardTextsSet.setLocale(mRichImm.getCurrentSubtypeLocale(), mThemeContext);
-        } catch (KeyboardLayoutSetException e) {
-            Log.w(TAG, "loading keyboard failed: " + e.mKeyboardId, e.getCause());
+
+        final RichInputMethodSubtype subtype = mRichImm.getCurrentSubtype();
+
+        String layoutSetName = subtype.getKeyboardLayoutSetName();
+        List<Locale> multilingualTypingLanguages = subtype.getMultilingualTypingLanguages(mThemeContext);
+        String overrideLayoutSet = KeyboardLayoutSetKt.getPrimaryLayoutOverride(editorInfo);
+        if(overrideLayoutSet != null) {
+            layoutSetName = overrideLayoutSet;
+            multilingualTypingLanguages = null;
         }
+
+
+        final KeyboardSizingCalculator sizingCalculator = mLatinIMELegacy.getLatinIME().getSizingCalculator();
+        final ComputedKeyboardSize computedSize = sizingCalculator.calculate(layoutSetName, settingsValues);
+        if(computedSize == null) {
+            Log.e(TAG, "Unable to compute size right now.");
+            return;
+        }
+
+        final KeyboardLayoutSetV2Params params = new KeyboardLayoutSetV2Params(
+                computedSize,
+                layoutSetName,
+                subtype.getLocale(),
+                multilingualTypingLanguages,
+                editorInfo == null ? new EditorInfo() : editorInfo,
+                settingsValues.mIsNumberRowEnabled,
+                settingsValues.mNumberRowMode,
+                settingsValues.mUseLocalNumbers,
+                settingsValues.mIsArrowRowEnabled,
+                settingsValues.mIsUsingAlternativePeriodKey,
+                sizingCalculator.calculateGap(),
+                settingsValues.mShowsActionKey ? settingsValues.mActionKeyId : null,
+                LongPressKeySettings.load(mThemeContext)
+        );
+
+        try {
+            mKeyboardLayoutSet = new KeyboardLayoutSetV2(
+                    mThemeContext,
+                    params
+            );
+
+            mStateHint = getStateHint(settingsValues);
+            mState.onLoadKeyboard(
+                    editorInfo,
+                    transformAutoCapsState(currentAutoCapsState),
+                    layoutSetName,
+                    mStateHint
+            );
+
+            mLatinIMELegacy.setLayout(mKeyboardLayoutSet);
+            mKeyboardTextsSet.setLocale(mRichImm.getCurrentSubtypeLocale(), mThemeContext);
+        } catch (Exception e) {
+            Log.e(TAG, "loading keyboard failed: ", e);
+        }
+    }
+
+    private StateHint getStateHint(SettingsValues settingsValues) {
+        IMEManager imeManager = mLatinIMELegacy.getLatinIME().getImeManager();
+        IMEInterface activeIME = imeManager.getActiveIME(settingsValues);
+        String imeHint = mKeyboardLayoutSet.getMainLayout().getImeHint();
+        return activeIME.getStateHint(imeHint);
+    }
+
+    private int transformAutoCapsState(int state) {
+        if(mKeyboardLayoutSet == null) return state;
+        final org.futo.inputmethod.v2keyboard.Keyboard keyboard = mKeyboardLayoutSet.getMainLayout();
+        if(keyboard == null) return state;
+
+        if(!keyboard.getAutoShift())
+            return Constants.TextUtils.CAP_MODE_OFF;
+        else
+            return state;
     }
 
     public void saveKeyboardState() {
@@ -151,7 +221,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     }
 
     private void setKeyboard(
-            @Nonnull final int keyboardId,
+            @Nonnull final KeyboardLayoutElement element,
             @Nonnull final KeyboardSwitchState toggleState) {
         // Make {@link MainKeyboardView} visible and hide {@link EmojiPalettesView}.
         final SettingsValues currentSettingsValues = Settings.getInstance().getCurrent();
@@ -159,9 +229,10 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         // TODO: pass this object to setKeyboard instead of getting the current values.
         final MainKeyboardView keyboardView = mKeyboardView;
         final Keyboard oldKeyboard = keyboardView.getKeyboard();
-        final Keyboard newKeyboard = mKeyboardLayoutSet.getKeyboard(keyboardId);
+        final Keyboard newKeyboard = mKeyboardLayoutSet.getKeyboard(element);
         keyboardView.setKeyboard(newKeyboard);
-        mCurrentInputView.setKeyboardTopPadding(newKeyboard.mTopPadding);
+        SwipeDecoderDictionary.updateKeyboard(newKeyboard);
+        keyboardView.updateStateHint(mStateHint);
         keyboardView.setKeyPreviewPopupEnabled(
                 currentSettingsValues.mKeyPreviewPopupOn,
                 currentSettingsValues.mKeyPreviewPopupDismissDelay);
@@ -175,15 +246,16 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
                 currentSettingsValues.mKeyPreviewDismissDuration);
         keyboardView.updateShortcutKey(mRichImm.isShortcutImeReady());
         final boolean subtypeChanged = (oldKeyboard == null)
-                || !newKeyboard.mId.mSubtype.equals(oldKeyboard.mId.mSubtype);
+                || !newKeyboard.mId.mLocale.equals(oldKeyboard.mId.mLocale)
+                || !newKeyboard.mId.mKeyboardLayoutSetName.equals(oldKeyboard.mId.mKeyboardLayoutSetName);
         final int languageOnSpacebarFormatType = LanguageOnSpacebarUtils
-                .getLanguageOnSpacebarFormatType(newKeyboard.mId.mSubtype);
-        final boolean hasMultipleEnabledIMEsOrSubtypes = mRichImm
-                .hasMultipleEnabledIMEsOrSubtypes(true /* shouldIncludeAuxiliarySubtypes */);
+                .getLanguageOnSpacebarFormatType(newKeyboard.mId.mLocale, newKeyboard.mId.mKeyboardLayoutSetName);
+        final boolean hasMultipleEnabledIMEsOrSubtypes = Subtypes.INSTANCE.hasMultipleEnabledSubtypes(mThemeContext);
         keyboardView.startDisplayLanguageOnSpacebar(subtypeChanged, languageOnSpacebarFormatType,
                 hasMultipleEnabledIMEsOrSubtypes);
     }
 
+    @Nullable
     public Keyboard getKeyboard() {
         if (mKeyboardView != null) {
             return mKeyboardView.getKeyboard();
@@ -191,89 +263,22 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         return null;
     }
 
-    // TODO: Remove this method. Come up with a more comprehensive way to reset the keyboard layout
-    // when a keyboard layout set doesn't get reloaded in LatinIME.onStartInputViewInternal().
-    public void resetKeyboardStateToAlphabet(final int currentAutoCapsState,
-            final int currentRecapitalizeState) {
-        mState.onResetKeyboardStateToAlphabet(currentAutoCapsState, currentRecapitalizeState);
+    public void resetKeyboardStateToAlphabet(final EditorInfo editorInfo, final int currentAutoCapsState) {
+        mState.onResetKeyboardStateToAlphabet(editorInfo, transformAutoCapsState(currentAutoCapsState));
     }
 
     public void onPressKey(final int code, final boolean isSinglePointer,
-            final int currentAutoCapsState, final int currentRecapitalizeState) {
-        mState.onPressKey(code, isSinglePointer, currentAutoCapsState, currentRecapitalizeState);
+            final int currentAutoCapsState) {
+        mState.onPressKey(code, isSinglePointer, transformAutoCapsState(currentAutoCapsState));
     }
 
     public void onReleaseKey(final int code, final boolean withSliding,
-            final int currentAutoCapsState, final int currentRecapitalizeState) {
-        mState.onReleaseKey(code, withSliding, currentAutoCapsState, currentRecapitalizeState);
+            final int currentAutoCapsState) {
+        mState.onReleaseKey(code, withSliding, transformAutoCapsState(currentAutoCapsState));
     }
 
-    public void onFinishSlidingInput(final int currentAutoCapsState,
-            final int currentRecapitalizeState) {
-        mState.onFinishSlidingInput(currentAutoCapsState, currentRecapitalizeState);
-    }
-
-    // Implements {@link KeyboardState.SwitchActions}.
-    @Override
-    public void setAlphabetKeyboard() {
-        if (DEBUG_ACTION) {
-            Log.d(TAG, "setAlphabetKeyboard");
-        }
-        setKeyboard(KeyboardId.ELEMENT_ALPHABET, KeyboardSwitchState.OTHER);
-    }
-
-    // Implements {@link KeyboardState.SwitchActions}.
-    @Override
-    public void setAlphabetManualShiftedKeyboard() {
-        if (DEBUG_ACTION) {
-            Log.d(TAG, "setAlphabetManualShiftedKeyboard");
-        }
-        setKeyboard(KeyboardId.ELEMENT_ALPHABET_MANUAL_SHIFTED, KeyboardSwitchState.OTHER);
-    }
-
-    // Implements {@link KeyboardState.SwitchActions}.
-    @Override
-    public void setAlphabetAutomaticShiftedKeyboard() {
-        if (DEBUG_ACTION) {
-            Log.d(TAG, "setAlphabetAutomaticShiftedKeyboard");
-        }
-        setKeyboard(KeyboardId.ELEMENT_ALPHABET_AUTOMATIC_SHIFTED, KeyboardSwitchState.OTHER);
-    }
-
-    // Implements {@link KeyboardState.SwitchActions}.
-    @Override
-    public void setAlphabetShiftLockedKeyboard() {
-        if (DEBUG_ACTION) {
-            Log.d(TAG, "setAlphabetShiftLockedKeyboard");
-        }
-        setKeyboard(KeyboardId.ELEMENT_ALPHABET_SHIFT_LOCKED, KeyboardSwitchState.OTHER);
-    }
-
-    // Implements {@link KeyboardState.SwitchActions}.
-    @Override
-    public void setAlphabetShiftLockShiftedKeyboard() {
-        if (DEBUG_ACTION) {
-            Log.d(TAG, "setAlphabetShiftLockShiftedKeyboard");
-        }
-        setKeyboard(KeyboardId.ELEMENT_ALPHABET_SHIFT_LOCK_SHIFTED, KeyboardSwitchState.OTHER);
-    }
-
-    // Implements {@link KeyboardState.SwitchActions}.
-    @Override
-    public void setSymbolsKeyboard() {
-        if (DEBUG_ACTION) {
-            Log.d(TAG, "setSymbolsKeyboard");
-        }
-        setKeyboard(KeyboardId.ELEMENT_SYMBOLS, KeyboardSwitchState.OTHER);
-    }
-
-    // Implements {@link KeyboardState.SwitchActions}.
-    @Override
-    public void setSymbolsShiftedKeyboard() {
-        if (DEBUG_ACTION) {
-            Log.d(TAG, "setSymbolsShiftedKeyboard");
-        }
-        setKeyboard(KeyboardId.ELEMENT_SYMBOLS_SHIFTED, KeyboardSwitchState.SYMBOLS_SHIFTED);
+    public void onFinishSlidingInput(final int currentAutoCapsState) {
+        mState.onFinishSlidingInput(transformAutoCapsState(currentAutoCapsState));
     }
 
     public boolean isImeSuppressedByHardwareKeyboard(
@@ -292,32 +297,23 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         // @see #getVisibleKeyboardView() and
         // @see LatinIME#onComputeInset(android.inputmethodservice.InputMethodService.Insets)
         mMainKeyboardFrame.setVisibility(visibility);
-        mEmojiPalettesView.setVisibility(View.GONE);
-        mEmojiPalettesView.stopEmojiPalettes();
     }
 
-    // Implements {@link KeyboardState.SwitchActions}.
     @Override
-    public void setEmojiKeyboard() {
-        if (DEBUG_ACTION) {
-            Log.d(TAG, "setEmojiKeyboard");
-        }
-        final Keyboard keyboard = mKeyboardLayoutSet.getKeyboard(KeyboardId.ELEMENT_ALPHABET);
-        mMainKeyboardFrame.setVisibility(View.GONE);
-        // The visibility of {@link #mKeyboardView} must be aligned with {@link #MainKeyboardFrame}.
-        // @see #getVisibleKeyboardView() and
-        // @see LatinIME#onComputeInset(android.inputmethodservice.InputMethodService.Insets)
-        mKeyboardView.setVisibility(View.GONE);
-        mEmojiPalettesView.startEmojiPalettes(
-                mKeyboardTextsSet.getText(KeyboardTextsSet.SWITCH_TO_ALPHA_KEY_LABEL),
-                mKeyboardView.getKeyVisualAttribute(), keyboard.mIconsSet);
-        mEmojiPalettesView.setVisibility(View.VISIBLE);
+    public void setKeyboard(@NonNull KeyboardLayoutElement element) {
+        if(mKeyboardView == null) return;
+        setKeyboard(element, KeyboardSwitchState.OTHER);
+    }
+
+    @Override
+    public void requestUpdatingShiftState(int autoCapsFlags) {
+        mState.onUpdateShiftState(transformAutoCapsState(autoCapsFlags));
     }
 
     public enum KeyboardSwitchState {
         HIDDEN(-1),
         SYMBOLS_SHIFTED(KeyboardId.ELEMENT_SYMBOLS_SHIFTED),
-        EMOJI(KeyboardId.ELEMENT_EMOJI_RECENTS),
+        EMOJI(-1),
         OTHER(-1);
 
         final int mKeyboardId;
@@ -344,78 +340,14 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     }
 
     public void onToggleKeyboard(@Nonnull final KeyboardSwitchState toggleState) {
-        KeyboardSwitchState currentState = getKeyboardSwitchState();
-        Log.w(TAG, "onToggleKeyboard() : Current = " + currentState + " : Toggle = " + toggleState);
-        if (currentState == toggleState) {
-            mLatinIMELegacy.stopShowingInputView();
-            mLatinIMELegacy.hideWindow();
-            setAlphabetKeyboard();
-        } else {
-            mLatinIMELegacy.startShowingInputView(true);
-            if (toggleState == KeyboardSwitchState.EMOJI) {
-                setEmojiKeyboard();
-            } else {
-                mEmojiPalettesView.stopEmojiPalettes();
-                mEmojiPalettesView.setVisibility(View.GONE);
-
-                mMainKeyboardFrame.setVisibility(View.VISIBLE);
-                mKeyboardView.setVisibility(View.VISIBLE);
-                setKeyboard(toggleState.mKeyboardId, toggleState);
-            }
-        }
-    }
-
-    // Future method for requesting an updating to the shift state.
-    @Override
-    public void requestUpdatingShiftState(final int autoCapsFlags, final int recapitalizeMode) {
-        if (DEBUG_ACTION) {
-            Log.d(TAG, "requestUpdatingShiftState: "
-                    + " autoCapsFlags=" + CapsModeUtils.flagsToString(autoCapsFlags)
-                    + " recapitalizeMode=" + RecapitalizeStatus.modeToString(recapitalizeMode));
-        }
-        mState.onUpdateShiftState(autoCapsFlags, recapitalizeMode);
-    }
-
-    // Implements {@link KeyboardState.SwitchActions}.
-    @Override
-    public void startDoubleTapShiftKeyTimer() {
-        if (DEBUG_TIMER_ACTION) {
-            Log.d(TAG, "startDoubleTapShiftKeyTimer");
-        }
-        final MainKeyboardView keyboardView = getMainKeyboardView();
-        if (keyboardView != null) {
-            keyboardView.startDoubleTapShiftKeyTimer();
-        }
-    }
-
-    // Implements {@link KeyboardState.SwitchActions}.
-    @Override
-    public void cancelDoubleTapShiftKeyTimer() {
-        if (DEBUG_TIMER_ACTION) {
-            Log.d(TAG, "setAlphabetKeyboard");
-        }
-        final MainKeyboardView keyboardView = getMainKeyboardView();
-        if (keyboardView != null) {
-            keyboardView.cancelDoubleTapShiftKeyTimer();
-        }
-    }
-
-    // Implements {@link KeyboardState.SwitchActions}.
-    @Override
-    public boolean isInDoubleTapShiftKeyTimeout() {
-        if (DEBUG_TIMER_ACTION) {
-            Log.d(TAG, "isInDoubleTapShiftKeyTimeout");
-        }
-        final MainKeyboardView keyboardView = getMainKeyboardView();
-        return keyboardView != null && keyboardView.isInDoubleTapShiftKeyTimeout();
+        // TODO: only used by EmojiAltPhysicalKeyDetector
     }
 
     /**
      * Updates state machine to figure out when to automatically switch back to the previous mode.
      */
-    public void onEvent(final Event event, final int currentAutoCapsState,
-            final int currentRecapitalizeState) {
-        mState.onEvent(event, currentAutoCapsState, currentRecapitalizeState);
+    public void onEvent(final Event event, final int currentAutoCapsState) {
+        mState.onEvent(event, transformAutoCapsState(currentAutoCapsState));
     }
 
     public boolean isShowingKeyboardId(@Nonnull int... keyboardIds) {
@@ -432,20 +364,15 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     }
 
     public boolean isShowingEmojiPalettes() {
-        return mEmojiPalettesView != null && mEmojiPalettesView.isShown();
+        return false;
     }
 
     public boolean isShowingMoreKeysPanel() {
-        if (isShowingEmojiPalettes()) {
-            return false;
-        }
+        if(mKeyboardView == null) return false;
         return mKeyboardView.isShowingMoreKeysPanel();
     }
 
     public View getVisibleKeyboardView() {
-        if (isShowingEmojiPalettes()) {
-            return mEmojiPalettesView;
-        }
         return mKeyboardView;
     }
 
@@ -458,9 +385,6 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             mKeyboardView.cancelAllOngoingEvents();
             mKeyboardView.deallocateMemory();
         }
-        if (mEmojiPalettesView != null) {
-            mEmojiPalettesView.stopEmojiPalettes();
-        }
     }
 
     public View onCreateInputView(@NonNull Context displayContext,
@@ -472,17 +396,11 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         updateKeyboardThemeAndContextThemeWrapper(
                 displayContext, KeyboardTheme.getKeyboardTheme(displayContext /* context */));
         mCurrentInputView = (InputView)LayoutInflater.from(mThemeContext).inflate(
-                R.layout.input_view, null);
+                R.layout.input_view, null, false);
         mMainKeyboardFrame = mCurrentInputView.findViewById(R.id.main_keyboard_frame);
-        mEmojiPalettesView = (EmojiPalettesView)mCurrentInputView.findViewById(
-                R.id.emoji_palettes_view);
-
         mKeyboardView = (MainKeyboardView) mCurrentInputView.findViewById(R.id.keyboard_view);
         mKeyboardView.setHardwareAcceleratedDrawingEnabled(isHardwareAcceleratedDrawingEnabled);
         mKeyboardView.setKeyboardActionListener(mLatinIMELegacy);
-        mEmojiPalettesView.setHardwareAcceleratedDrawingEnabled(
-                isHardwareAcceleratedDrawingEnabled);
-        mEmojiPalettesView.setKeyboardActionListener(mLatinIMELegacy);
         return mCurrentInputView;
     }
 

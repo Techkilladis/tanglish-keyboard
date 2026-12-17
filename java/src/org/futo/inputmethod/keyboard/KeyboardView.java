@@ -25,23 +25,25 @@ import android.graphics.Paint;
 import android.graphics.Paint.Align;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
-import android.graphics.Typeface;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.NinePatchDrawable;
+import android.os.Build;
 import android.text.TextUtils;
 import android.util.AttributeSet;
-import android.view.ContextThemeWrapper;
 import android.view.View;
 
 import org.futo.inputmethod.keyboard.internal.KeyDrawParams;
 import org.futo.inputmethod.keyboard.internal.KeyVisualAttributes;
 import org.futo.inputmethod.latin.uix.DynamicThemeProvider;
-import org.futo.inputmethod.latin.uix.DynamicThemeProviderOwner;
 import org.futo.inputmethod.latin.R;
 import org.futo.inputmethod.latin.common.Constants;
+import org.futo.inputmethod.latin.uix.theme.KeyDrawingConfiguration;
+import org.futo.inputmethod.latin.uix.theme.KeyOutline;
 import org.futo.inputmethod.latin.utils.TypefaceUtils;
 
 import java.util.HashSet;
+import java.util.List;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -93,9 +95,6 @@ public class KeyboardView extends View {
     private final float mKeyTextShadowRadius;
     private final float mVerticalCorrection;
     private final Drawable mKeyboardBackground;
-    private final Drawable mKeyBackground;
-    private final Drawable mFunctionalKeyBackground;
-    private final Drawable mSpacebarBackground;
     protected final DynamicThemeProvider mDrawableProvider;
     private final float mSpacebarIconWidthRatio;
     private final Rect mKeyBackgroundPadding = new Rect();
@@ -137,24 +136,18 @@ public class KeyboardView extends View {
         final TypedArray keyboardViewAttr = context.obtainStyledAttributes(attrs,
                 R.styleable.KeyboardView, defStyle, R.style.KeyboardView);
 
-        assert(context instanceof ContextThemeWrapper);
-        assert(((ContextThemeWrapper) context).getBaseContext() instanceof DynamicThemeProviderOwner);
+        final TypedArray keyAttr = context.obtainStyledAttributes(attrs,
+                R.styleable.Keyboard_Key, defStyle, R.style.KeyboardView);
 
-        mDrawableProvider = ((DynamicThemeProviderOwner) ((ContextThemeWrapper) context).getBaseContext()).getDrawableProvider();
+        mDrawableProvider = DynamicThemeProvider.obtainFromContext(context);
 
-        boolean isMoreKeys = defStyle == R.attr.moreKeysKeyboardViewStyle || defStyle == R.attr.moreKeysKeyboardViewForActionStyle;
+        boolean isMoreKeys = keyAttr.getBoolean(R.styleable.Keyboard_Key_isMoreKey, false);
+        boolean isMoreKeysAction = keyAttr.getBoolean(R.styleable.Keyboard_Key_isAction, false);
 
-        mKeyboardBackground = isMoreKeys ?
-                mDrawableProvider.getMoreKeysKeyboardBackground() : mDrawableProvider.getKeyboardBackground();
-        setBackground(mKeyboardBackground);
-
-        mKeyBackground = isMoreKeys ?
-                mDrawableProvider.getPopupKey() : mDrawableProvider.getKeyBackground();
-        mKeyBackground.getPadding(mKeyBackgroundPadding);
-
-        mFunctionalKeyBackground = mKeyBackground;
-
-        mSpacebarBackground = mDrawableProvider.getSpaceBarBackground();
+        mKeyboardBackground = isMoreKeys ?  mDrawableProvider.getMoreKeysKeyboardBackground() :
+                        mDrawableProvider.getKeyboardBackground();
+        setBackground(null);
+        setBackgroundColor(0);
 
         mSpacebarIconWidthRatio = keyboardViewAttr.getFloat(
                 R.styleable.KeyboardView_spacebarIconWidthRatio, 1.0f);
@@ -172,13 +165,20 @@ public class KeyboardView extends View {
                 R.styleable.KeyboardView_verticalCorrection, 0.0f);
         keyboardViewAttr.recycle();
 
-        final TypedArray keyAttr = context.obtainStyledAttributes(attrs,
-                R.styleable.Keyboard_Key, defStyle, R.style.KeyboardView);
         mDefaultKeyLabelFlags = keyAttr.getInt(R.styleable.Keyboard_Key_keyLabelFlags, 0);
         mKeyVisualAttributes = KeyVisualAttributes.newInstance(keyAttr, mDrawableProvider);
+
+        if((isMoreKeys || isMoreKeysAction) && mKeyVisualAttributes != null) {
+            mKeyVisualAttributes.mTextColor = mDrawableProvider.getMoreKeysTextColor();
+        }
+
         keyAttr.recycle();
 
         mPaint.setAntiAlias(true);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            setForceDarkAllowed(false);
+        }
     }
 
     @Nullable
@@ -208,8 +208,10 @@ public class KeyboardView extends View {
     public void setKeyboard(@Nonnull final Keyboard keyboard) {
         mKeyboard = keyboard;
         final int keyHeight = keyboard.mMostCommonKeyHeight - keyboard.mVerticalGap;
-        mKeyDrawParams.updateParams(keyHeight, mKeyVisualAttributes);
-        mKeyDrawParams.updateParams(keyHeight, keyboard.mKeyVisualAttributes);
+        final int keyWidth = keyboard.mMostCommonKeyWidth;
+
+        mKeyDrawParams.updateParams(keyWidth, Math.min(keyWidth, keyHeight), mKeyVisualAttributes);
+        mKeyDrawParams.updateParams(keyWidth, Math.min(keyWidth, keyHeight), keyboard.mKeyVisualAttributes);
         invalidateAllKeys();
         requestLayout();
     }
@@ -234,7 +236,8 @@ public class KeyboardView extends View {
     }
 
     protected void updateKeyDrawParams(final int keyHeight) {
-        mKeyDrawParams.updateParams(keyHeight, mKeyVisualAttributes);
+        final int keyWidth = mKeyboard.mMostCommonKeyWidth;
+        mKeyDrawParams.updateParams(keyWidth, Math.min(keyWidth, keyHeight), mKeyVisualAttributes);
     }
 
     @Override
@@ -253,6 +256,10 @@ public class KeyboardView extends View {
     @Override
     protected void onDraw(final Canvas canvas) {
         super.onDraw(canvas);
+
+        mKeyboardBackground.setBounds(0, 0, getWidth(), getHeight());
+        mKeyboardBackground.draw(canvas);
+
         if (canvas.isHardwareAccelerated()) {
             onDrawKeyboard(canvas);
             return;
@@ -286,6 +293,8 @@ public class KeyboardView extends View {
     }
 
     private void freeOffscreenBuffer() {
+        setLayerType(LAYER_TYPE_NONE, null);
+
         mOffscreenCanvas.setBitmap(null);
         mOffscreenCanvas.setMatrix(null);
         if (mOffscreenBuffer != null) {
@@ -305,16 +314,19 @@ public class KeyboardView extends View {
         // Calculate clip region and set.
         final boolean drawAllKeys = mInvalidateAllKeys || mInvalidatedKeys.isEmpty();
         final boolean isHardwareAccelerated = canvas.isHardwareAccelerated();
-        // TODO: Confirm if it's really required to draw all keys when hardware acceleration is on.
-        if (drawAllKeys || isHardwareAccelerated) {
+        final List<Integer> layers = mDrawableProvider.getLayers();
+        if (drawAllKeys || isHardwareAccelerated || layers.size() > 1) {
             if (!isHardwareAccelerated && background != null) {
                 // Need to draw keyboard background on {@link #mOffscreenBuffer}.
                 canvas.drawColor(Color.BLACK, PorterDuff.Mode.CLEAR);
                 background.draw(canvas);
             }
             // Draw all keys.
-            for (final Key key : keyboard.getSortedKeys()) {
-                onDrawKey(key, canvas, paint);
+            for(int i=0; i<layers.size(); i++) {
+                int layer = layers.get(i);
+                for (final Key key : keyboard.getSortedKeys()) {
+                    onDrawKey(key, canvas, paint, layer);
+                }
             }
         } else {
             for (final Key key : mInvalidatedKeys) {
@@ -332,7 +344,7 @@ public class KeyboardView extends View {
                     background.draw(canvas);
                     canvas.restore();
                 }
-                onDrawKey(key, canvas, paint);
+                onDrawKey(key, canvas, paint, 0);
             }
         }
 
@@ -340,47 +352,79 @@ public class KeyboardView extends View {
         mInvalidateAllKeys = false;
     }
 
-    private void onDrawKey(@Nonnull final Key key, @Nonnull final Canvas canvas,
-            @Nonnull final Paint paint) {
-        final int keyDrawX = key.getDrawX() + getPaddingLeft();
-        final int keyDrawY = key.getY() + getPaddingTop();
-        canvas.translate(keyDrawX, keyDrawY);
+    private Rect getKeyDrawOffsetAndSize(final Key key, final KeyDrawingConfiguration cfg) {
+        float keyDrawX = key.getDrawX() + getPaddingLeft();
+        float keyDrawY = key.getY() + getPaddingTop();
 
-        final KeyVisualAttributes attr = key.getVisualAttributes();
-        final KeyDrawParams params = mKeyDrawParams.mayCloneAndUpdateParams(key.getHeight(), attr);
-        params.mAnimAlpha = Constants.Color.ALPHA_OPAQUE;
+        float keyWidth = key.getDrawWidth();
+        float keyHeight = key.getHeight();
 
-        if (!key.isSpacer()) {
-            final Drawable background = key.selectBackgroundDrawable(
-                    mKeyBackground, mFunctionalKeyBackground, mSpacebarBackground);
-            if (background != null) {
-                onDrawKeyBackground(key, canvas, background);
+        final RectF gap = cfg.getBackgroundGap();
+        if(gap != null) {
+            if(gap.left != 1.0f) {
+                keyDrawX = getPaddingLeft() + key.getX() + (key.getHorizontalGap() / 2.0f) * gap.left;
+            }
+            if(gap.left != 1.0f || gap.right != 1.0f) {
+                keyWidth = key.getWidth() - (key.getHorizontalGap() / 2.0f * (gap.left + gap.right - 2.0f));
+            }
+
+            if(gap.top != 1.0f) {
+                keyDrawY = getPaddingTop() + key.getY() + (key.getVerticalGap() / 2.0f) * (gap.top - 1.0f);
+            }
+            if(gap.top != 1.0f || gap.bottom != 1.0f) {
+                keyHeight = key.getHeight() - (key.getVerticalGap() / 2.0f * (gap.top + gap.bottom - 2.0f));
             }
         }
-        onDrawKeyTopVisuals(key, canvas, paint, params);
 
-        canvas.translate(-keyDrawX, -keyDrawY);
+        return new Rect(
+            Math.round(keyDrawX),
+            Math.round(keyDrawY),
+            Math.round(keyWidth),
+            Math.round(keyHeight)
+        );
+    }
+
+    private void onDrawKey(@Nonnull final Key key, @Nonnull final Canvas canvas,
+            @Nonnull final Paint paint, int layer) {
+        final KeyVisualAttributes attr = key.getVisualAttributes();
+        final KeyDrawParams params = mKeyDrawParams.mayCloneAndUpdateParams(key.getWidth(),
+                Math.min(key.getHeight(), key.getWidth()), attr);
+        params.mAnimAlpha = Constants.Color.ALPHA_OPAQUE;
+
+        final KeyDrawingConfiguration kdc = mDrawableProvider.selectKeyDrawingConfiguration(mKeyboard, params, key, layer);
+        if (kdc == null) return;
+
+        final Rect drawOffsetAndSize = getKeyDrawOffsetAndSize(key, kdc);
+        canvas.translate(drawOffsetAndSize.left, drawOffsetAndSize.top);
+
+
+        final Drawable background = kdc.getBackground();
+        if (background != null) {
+            onDrawKeyBackground(key, canvas, background, drawOffsetAndSize.right, drawOffsetAndSize.bottom);
+        }
+
+        if(Color.alpha(kdc.getTextColor()) > 0) {
+            onDrawKeyTopVisuals(key, canvas, paint, params, kdc, drawOffsetAndSize.right, drawOffsetAndSize.bottom);
+        }
+
+        canvas.translate(-drawOffsetAndSize.left, -drawOffsetAndSize.top);
     }
 
     // Draw key background.
     protected void onDrawKeyBackground(@Nonnull final Key key, @Nonnull final Canvas canvas,
-            @Nonnull final Drawable background) {
-        final int keyWidth = key.getDrawWidth();
-        final int keyHeight = key.getHeight();
+            @Nonnull final Drawable background, final int keyWidth, final int keyHeight) {
         final int bgWidth, bgHeight, bgX, bgY;
         if (key.needsToKeepBackgroundAspectRatio(mDefaultKeyLabelFlags)
                 // HACK: To disable expanding normal/functional key background.
-                && !key.hasCustomActionLabel()) {
-            final int intrinsicWidth = background.getIntrinsicWidth();
-            final int intrinsicHeight = background.getIntrinsicHeight();
-            final float minScale = Math.min(
-                    keyWidth / (float)intrinsicWidth, keyHeight / (float)intrinsicHeight);
-            bgWidth = (int)(intrinsicWidth * minScale);
-            bgHeight = (int)(intrinsicHeight * minScale);
+                && !key.getHasCustomActionLabel()) {
+            bgWidth = Math.min(keyWidth, keyHeight);
+            bgHeight = Math.min(keyWidth, keyHeight);
             bgX = (keyWidth - bgWidth) / 2;
             bgY = (keyHeight - bgHeight) / 2;
         } else {
-            final Rect padding = mKeyBackgroundPadding;
+            final Rect padding = new Rect();
+            background.getPadding(padding);
+
             bgWidth = keyWidth + padding.left + padding.right;
             bgHeight = keyHeight + padding.top + padding.bottom;
             bgX = -padding.left;
@@ -397,27 +441,40 @@ public class KeyboardView extends View {
 
     // Draw key top visuals.
     protected void onDrawKeyTopVisuals(@Nonnull final Key key, @Nonnull final Canvas canvas,
-            @Nonnull final Paint paint, @Nonnull final KeyDrawParams params) {
-        final int keyWidth = key.getDrawWidth();
-        final int keyHeight = key.getHeight();
+            @Nonnull final Paint paint, @Nonnull final KeyDrawParams params, @Nonnull final KeyDrawingConfiguration kdc,
+                                       final int keyWidth, final int keyHeight) {
         final float centerX = keyWidth * 0.5f;
         final float centerY = keyHeight * 0.5f;
 
         // Draw key label.
-        final Keyboard keyboard = getKeyboard();
-        final Drawable icon = (keyboard == null) ? null
-                : key.getIcon(keyboard.mIconsSet, params.mAnimAlpha);
+        final Drawable icon = kdc.getIcon();
+        final Drawable hintIcon = kdc.getHintIcon();
         float labelX = centerX;
         float labelBaseline = centerY;
-        final String label = key.getLabel();
-        if (label != null) {
-            paint.setTypeface(key.selectTypeface(params));
-            paint.setTextSize(key.selectTextSize(params));
+        final String label = kdc.getLabel();
+        final Rect bgPadding = kdc.getBackgroundPadding();
+        final KeyOutline outline = kdc.getOutline();
+
+        float keyHintPaddingX = mKeyHintLetterPadding;
+        float keyHintPaddingY = mKeyHintLetterPadding;
+        if((bgPadding.left | bgPadding.right | bgPadding.top | bgPadding.bottom) != 0) {
+            keyHintPaddingX = bgPadding.right;
+            keyHintPaddingY = bgPadding.top;
+        }
+
+        if (label != null && icon == null) {
+            paint.setTypeface(kdc.getTextTypeface());
+            paint.setTextSize(kdc.getTextSize());
             final float labelCharHeight = TypefaceUtils.getReferenceCharHeight(paint);
             final float labelCharWidth = TypefaceUtils.getReferenceCharWidth(paint);
 
             // Vertical label text alignment.
             labelBaseline = centerY + labelCharHeight / 2.0f;
+
+
+            if(kdc.getCenteredHint() && kdc.getHintLabel() != null && !key.getHasHintLabel() && !key.getHasShiftedLetterHint()) {
+                labelBaseline += kdc.getTextSize() * 0.1f;
+            }
 
             // Horizontal label text alignment
             if (key.isAlignLabelOffCenter()) {
@@ -428,10 +485,10 @@ public class KeyboardView extends View {
                 labelX = centerX;
                 paint.setTextAlign(Align.CENTER);
             }
-            if (key.needsAutoXScale()) {
+            if (key.getNeedsAutoXScale()) {
                 final float ratio = Math.min(1.0f, (keyWidth * MAX_LABEL_RATIO) /
                         TypefaceUtils.getStringWidth(label, paint));
-                if (key.needsAutoScale()) {
+                if (key.getNeedsAutoScale()) {
                     final float autoSize = paint.getTextSize() * ratio;
                     paint.setTextSize(autoSize);
                 } else {
@@ -440,7 +497,18 @@ public class KeyboardView extends View {
             }
 
             if (key.isEnabled()) {
-                paint.setColor(key.selectTextColor(params));
+                if(outline != null) {
+                    paint.setStrokeWidth(outline.getWidthPx());
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeMiter(3.0f);
+                    paint.setColor(outline.getColor());
+                    canvas.drawText(label, 0, label.length(), labelX, labelBaseline, paint);
+
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setStrokeWidth(0);
+                }
+
+                paint.setColor(kdc.getTextColor());
                 // Set a drop shadow for the text if the shadow radius is positive value.
                 if (mKeyTextShadowRadius > 0.0f) {
                     paint.setShadowLayer(mKeyTextShadowRadius, 0.0f, 0.0f, params.mTextShadowColor);
@@ -452,25 +520,30 @@ public class KeyboardView extends View {
                 paint.setColor(Color.TRANSPARENT);
                 paint.clearShadowLayer();
             }
-            blendAlpha(paint, params.mAnimAlpha);
+
+            if(outline == null) blendAlpha(paint, params.mAnimAlpha);
+
             canvas.drawText(label, 0, label.length(), labelX, labelBaseline, paint);
+
             // Turn off drop shadow and reset x-scale.
             paint.clearShadowLayer();
             paint.setTextScaleX(1.0f);
         }
 
         // Draw hint label.
-        final String hintLabel = key.getHintLabel();
+        final String hintLabel = kdc.getHintLabel();
         if (hintLabel != null) {
-            paint.setTextSize(key.selectHintTextSize(params));
-            paint.setColor(key.selectHintTextColor(params));
-            // TODO: Should add a way to specify type face for hint letters
-            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            paint.setTextSize(kdc.getHintSize());
+            paint.setColor(kdc.getHintColor());
+
+            // Bold explicit hints
+            paint.setTypeface(kdc.getHintTypeface());
+
             blendAlpha(paint, params.mAnimAlpha);
             final float labelCharHeight = TypefaceUtils.getReferenceCharHeight(paint);
             final float labelCharWidth = TypefaceUtils.getReferenceCharWidth(paint);
-            final float hintX, hintBaseline;
-            if (key.hasHintLabel()) {
+            float hintX, hintBaseline;
+            if (key.getHasHintLabel()) {
                 // The hint label is placed just right of the key label. Used mainly on
                 // "phone number" layout.
                 hintX = labelX + params.mHintLabelOffCenterRatio * labelCharWidth;
@@ -479,8 +552,8 @@ public class KeyboardView extends View {
                 } else {
                     hintBaseline = centerY + labelCharHeight / 2.0f;
                 }
-                paint.setTextAlign(Align.LEFT);
-            } else if (key.hasShiftedLetterHint()) {
+                paint.setTextAlign(Align.CENTER);
+            } else if (key.getHasShiftedLetterHint()) {
                 // The hint label is placed at top-right corner of the key. Used mainly on tablet.
                 hintX = keyWidth - mKeyShiftedLetterHintPadding - labelCharWidth / 2.0f;
                 paint.getFontMetrics(mFontMetrics);
@@ -490,25 +563,55 @@ public class KeyboardView extends View {
                 // The hint letter is placed at top-right corner of the key. Used mainly on phone.
                 final float hintDigitWidth = TypefaceUtils.getReferenceDigitWidth(paint);
                 final float hintLabelWidth = TypefaceUtils.getStringWidth(hintLabel, paint);
-                hintX = keyWidth - mKeyHintLetterPadding
-                        - Math.max(hintDigitWidth, hintLabelWidth) / 2.0f;
-                hintBaseline = -paint.ascent();
+                hintX = keyWidth - keyHintPaddingX - Math.max(hintDigitWidth, hintLabelWidth) / 2.0f;
+                hintBaseline = -paint.ascent() + keyHintPaddingY;
+
+                if (kdc.getCenteredHint()) {
+                    hintX = centerX;
+                    hintBaseline += paint.ascent() / 3.0f;
+                }
                 paint.setTextAlign(Align.CENTER);
             }
             final float adjustmentY = params.mHintLabelVerticalAdjustment * labelCharHeight;
             canvas.drawText(
                     hintLabel, 0, hintLabel.length(), hintX, hintBaseline + adjustmentY, paint);
+        } else if(hintIcon != null) {
+            final float size = kdc.getHintSize();
+
+            int iconWidth = (int)size;
+            int iconHeight = (int)size;
+
+            int hintX = keyWidth - iconWidth - (int)keyHintPaddingX;
+            int hintY = (int)keyHintPaddingY;
+
+
+            if(kdc.getCenteredHint()) {
+                hintX = (int)centerX - iconWidth / 2;
+            }
+
+            hintIcon.setTint(kdc.getHintColor());
+            drawIcon(canvas, hintIcon, hintX, hintY, iconWidth, iconHeight);
         }
 
         // Draw key icon.
-        if (label == null && icon != null) {
-            final int iconWidth;
+        if (icon != null) {
+            final float size = kdc.getTextSize() * 1.75f;
+
+            int iconWidth;
             if (key.getCode() == Constants.CODE_SPACE && icon instanceof NinePatchDrawable) {
                 iconWidth = (int)(keyWidth * mSpacebarIconWidthRatio);
             } else {
                 iconWidth = Math.min(icon.getIntrinsicWidth(), keyWidth);
             }
-            final int iconHeight = icon.getIntrinsicHeight();
+            int iconHeight = icon.getIntrinsicHeight();
+
+            if(iconWidth > size) {
+                //iconHeight = (int)((float)iconHeight / (float)iconWidth * (float)size);
+                iconWidth = (int)size;
+            }
+
+            iconHeight = iconWidth;
+
             final int iconY;
             if (key.isAlignIconToBottom()) {
                 iconY = keyHeight - iconHeight;
@@ -516,10 +619,12 @@ public class KeyboardView extends View {
                 iconY = (keyHeight - iconHeight) / 2; // Align vertically center.
             }
             final int iconX = (keyWidth - iconWidth) / 2; // Align horizontally center.
+
+            icon.setTint(kdc.getTextColor());
             drawIcon(canvas, icon, iconX, iconY, iconWidth, iconHeight);
         }
 
-        if (key.hasPopupHint() && key.getMoreKeys() != null) {
+        if (key.getHasPopupHint() && !key.getMoreKeys().isEmpty()) {
             drawKeyPopupHint(key, canvas, paint, params);
         }
     }
@@ -558,8 +663,8 @@ public class KeyboardView extends View {
             paint.setTypeface(mKeyDrawParams.mTypeface);
             paint.setTextSize(mKeyDrawParams.mLabelSize);
         } else {
-            paint.setColor(key.selectTextColor(mKeyDrawParams));
-            paint.setTypeface(key.selectTypeface(mKeyDrawParams));
+            paint.setColor(key.selectTextColor(mDrawableProvider, mKeyDrawParams));
+            paint.setTypeface(mDrawableProvider.selectKeyTypeface(key.selectTypeface(mKeyDrawParams)));
             paint.setTextSize(key.selectTextSize(mKeyDrawParams));
         }
         return paint;

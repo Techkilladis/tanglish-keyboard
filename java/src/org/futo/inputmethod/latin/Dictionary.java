@@ -63,6 +63,9 @@ public abstract class Dictionary {
     public static final String TYPE_USER = "user";
     // User history dictionary internal to LatinIME.
     public static final String TYPE_USER_HISTORY = "history";
+    public static final String TYPE_EMOJI = "emoji";
+    public static final String TYPE_EMAIL = "email";
+
     public final String mDictType;
     // The locale for this dictionary. May be null if unknown (phony dictionary for example).
     public final Locale mLocale;
@@ -81,6 +84,13 @@ public abstract class Dictionary {
         mDictType = dictType;
         mLocale = locale;
     }
+
+    /**
+     * Given the typed word, finds the valid next codepoints that will still produce a valid word.
+     * Used to determine which key hitboxes to boost. Currently does not return probabilities or
+     * scores, just letters which are valid at all.
+     */
+    abstract public ArrayList<Integer> getNextValidCodePoints(final ComposedData composedData);
 
     /**
      * Searches for suggestions for a given context.
@@ -197,6 +207,11 @@ public abstract class Dictionary {
         @UsedForTesting
         PhonyDictionary(final String type) {
             super(type, null);
+        }
+
+        @Override
+        public ArrayList<Integer> getNextValidCodePoints(ComposedData composedData) {
+            return null;
         }
 
         @Override

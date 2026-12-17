@@ -20,6 +20,7 @@ import org.futo.inputmethod.annotations.UsedForTesting;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Locale;
 
 import javax.annotation.Nonnull;
@@ -40,6 +41,12 @@ public final class StringUtils {
     private static final char CHAR_NEXT_LINE = 0X0085;
     private static final char CHAR_LINE_SEPARATOR = 0X2028;
     private static final char CHAR_PARAGRAPH_SEPARATOR = 0X2029;
+
+    // Java's .toUpperCase converts Sharp S to "SS", this is a workaround
+    private static final HashMap<Integer, Integer> uppercaseCodeReplacements = new HashMap<>();
+    static {
+        uppercaseCodeReplacements.put(0x00DF, 0x1E9E); // ß : ẞ
+    }
 
     private StringUtils() {
         // This utility class is not publicly instantiable.
@@ -448,8 +455,12 @@ public final class StringUtils {
         int codePoint = 0;
         while (i > 0) {
             codePoint = Character.codePointBefore(text, i);
-            if (codePoint < Constants.CODE_PERIOD || codePoint > 'z') {
-                // Handwavy heuristic to see if that's a URL character. Anything between period
+            if (Constants.CODE_COMMERCIAL_AT == codePoint) {
+                // If it's an email address, it's essentially a URL, we don't want to correct those
+                return true;
+            }
+            if (codePoint < '-' || codePoint > 'z') {
+                // Handwavy heuristic to see if that's a URL character. Anything between dash
                 // and z. This includes all lower- and upper-case ascii letters, period,
                 // underscore, arrobase, question mark, equal sign. It excludes spaces, exclamation
                 // marks, double quotes...
@@ -518,26 +529,50 @@ public final class StringUtils {
             return true;
         }
         int prevCodePoint = 0;
+        int numQuotes = 0;
         while (i > 0) {
             codePoint = Character.codePointBefore(text, i);
             if (Constants.CODE_DOUBLE_QUOTE == codePoint) {
+                numQuotes++;
                 // If we see a double quote followed by whitespace, then that
                 // was a closing quote.
                 if (Character.isWhitespace(prevCodePoint)) {
                     return false;
                 }
-            }
+            } else if(Constants.CODE_ENTER == codePoint) break;
+
             if (Character.isWhitespace(codePoint) && Constants.CODE_DOUBLE_QUOTE == prevCodePoint) {
                 // If we see a double quote preceded by whitespace, then that
                 // was an opening quote. No need to continue seeking.
                 return true;
+            }else if(Character.isLetter(codePoint) && Constants.CODE_DOUBLE_QUOTE == prevCodePoint) {
+                // If we see a double quote preceded by letter, then that
+                // was a closing quote. No need to continue seeking.
+                return false;
             }
             i -= Character.charCount(codePoint);
             prevCodePoint = codePoint;
         }
-        // We reached the start of text. If the first char is a double quote, then we're inside
-        // a double quote. Otherwise we're not.
-        return Constants.CODE_DOUBLE_QUOTE == codePoint;
+        // We reached the start of text/line. If there is an even number of quotes, then we are
+        // outside of a quote. Otherwise, it's unbalanced and we're inside a quote.
+        return numQuotes % 2 != 0;
+    }
+
+    public static boolean isPotentiallyWritingSchema(@Nonnull final CharSequence text) {
+        int i = text.length();
+        if (i < 2) {
+            return false;
+        }
+
+        final int expectedSpace = Character.codePointBefore(text, i);
+        if(expectedSpace != Constants.CODE_SPACE) return false;
+
+        i -= Character.charCount(expectedSpace);
+
+        final int expectedColon = Character.codePointBefore(text, i);
+        if(expectedColon != ':') return false;
+
+        return true;
     }
 
     public static boolean isEmptyStringOrWhiteSpaces(@Nonnull final String s) {
@@ -603,6 +638,15 @@ public final class StringUtils {
         if (label == null) {
             return label;
         }
+
+        if(codePointCount(label) == 1) {
+            int code = label.codePointAt(0);
+            Integer replacementCode = uppercaseCodeReplacements.get(code);
+            if(replacementCode != null) {
+                return new String(Character.toChars(replacementCode));
+            }
+        }
+
         return label.toUpperCase(getLocaleUsedForToTitleCase(locale));
     }
 

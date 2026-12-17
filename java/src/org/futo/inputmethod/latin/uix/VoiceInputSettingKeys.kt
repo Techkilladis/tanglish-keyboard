@@ -29,6 +29,26 @@ val DISALLOW_SYMBOLS = SettingsKey(
     default = true
 )
 
+val PREFER_BLUETOOTH = SettingsKey(
+    key = booleanPreferencesKey("prefer_bluetooth_recording"),
+    default = false
+)
+
+val CAN_EXPAND_SPACE = SettingsKey(
+    key = booleanPreferencesKey("can_expand_space"),
+    default = true
+)
+
+val AUDIO_FOCUS = SettingsKey(
+    key = booleanPreferencesKey("request_audio_focus"),
+    default = true
+)
+
+val USE_VAD_AUTOSTOP = SettingsKey(
+    key = booleanPreferencesKey("use_vad_autostop"),
+    default = true
+)
+
 val ENGLISH_MODEL_INDEX = SettingsKey(
     key = intPreferencesKey("english_model_index"),
     default = 0
@@ -42,4 +62,14 @@ val MULTILINGUAL_MODEL_INDEX = SettingsKey(
 val LANGUAGE_TOGGLES = SettingsKey(
     key = stringSetPreferencesKey("enabled_languages"),
     default = setOf()
+)
+
+val USE_PERSONAL_DICT = SettingsKey(
+    key = booleanPreferencesKey("use_personal_dict_voice_input"),
+    default = true
+)
+
+val ANIMATE_BUBBLE = SettingsKey(
+    key = booleanPreferencesKey("animate_bubble"),
+    default = true
 )

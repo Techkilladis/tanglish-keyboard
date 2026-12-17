@@ -25,22 +25,22 @@ import android.view.inputmethod.InputMethodSubtype;
 import org.futo.inputmethod.keyboard.Key;
 import org.futo.inputmethod.keyboard.Keyboard;
 import org.futo.inputmethod.keyboard.KeyboardId;
-import org.futo.inputmethod.keyboard.KeyboardLayoutSet;
 import org.futo.inputmethod.keyboard.KeyboardLayoutSetTestsBase;
-import org.futo.inputmethod.keyboard.internal.KeyboardIconsSet;
+import org.futo.inputmethod.keyboard.internal.KeyboardLayoutElement;
 import org.futo.inputmethod.keyboard.layout.expected.ExpectedKeyVisual;
 import org.futo.inputmethod.latin.common.Constants;
 import org.futo.inputmethod.latin.common.LocaleUtils;
 import org.futo.inputmethod.latin.utils.RunInLocale;
 import org.futo.inputmethod.latin.utils.SubtypeLocaleUtils;
+import org.futo.inputmethod.v2keyboard.KeyboardLayoutSetV2;
 
+import java.util.List;
 import java.util.Locale;
 
 abstract class ActionTestsBase extends KeyboardLayoutSetTestsBase {
     static class ExpectedActionKey {
         static ExpectedActionKey newIconKey(final String iconName) {
-            final int iconId = KeyboardIconsSet.getIconId(iconName);
-            return new ExpectedActionKey(ExpectedKeyVisual.newInstance(iconId));
+            return new ExpectedActionKey(ExpectedKeyVisual.newIconInstance(iconName));
         }
 
         static ExpectedActionKey newLabelKey(final String label) {
@@ -64,7 +64,7 @@ abstract class ActionTestsBase extends KeyboardLayoutSetTestsBase {
             mVisual = visual;
         }
 
-        public int getIconId() { return mVisual.getIconId(); }
+        public String getIconId() { return mVisual.getIconId(); }
 
         public String getLabel() { return mVisual.getLabel(); }
     }
@@ -77,9 +77,9 @@ abstract class ActionTestsBase extends KeyboardLayoutSetTestsBase {
         return LocaleUtils.constructLocaleFromString(localeString);
     }
 
-    private static void assertActionKey(final String tag, final KeyboardLayoutSet layoutSet,
+    private static void assertActionKey(final String tag, final KeyboardLayoutSetV2 layoutSet,
             final int elementId, final ExpectedActionKey expectedKey) {
-        final Keyboard keyboard = layoutSet.getKeyboard(elementId);
+        final Keyboard keyboard = layoutSet.getKeyboard(KeyboardLayoutElement.fromElementId(elementId));
         final Key actualKey = keyboard.getKey(Constants.CODE_ENTER);
         assertNotNull(tag + " enter key on " + keyboard.mId, actualKey);
         assertEquals(tag + " label " + expectedKey, expectedKey.getLabel(), actualKey.getLabel());
@@ -97,7 +97,7 @@ abstract class ActionTestsBase extends KeyboardLayoutSetTestsBase {
             final EditorInfo editorInfo, final ExpectedActionKey expectedKey) {
         // Test text layouts.
         editorInfo.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_NORMAL;
-        final KeyboardLayoutSet layoutSet = createKeyboardLayoutSet(subtype, editorInfo);
+        final KeyboardLayoutSetV2 layoutSet = createKeyboardLayoutSet(subtype, editorInfo);
         assertActionKey(tag, layoutSet, KeyboardId.ELEMENT_ALPHABET, expectedKey);
         assertActionKey(tag, layoutSet, KeyboardId.ELEMENT_SYMBOLS, expectedKey);
         assertActionKey(tag, layoutSet, KeyboardId.ELEMENT_SYMBOLS_SHIFTED, expectedKey);
@@ -109,7 +109,12 @@ abstract class ActionTestsBase extends KeyboardLayoutSetTestsBase {
         // Test number password layout.
         editorInfo.inputType =
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD;
-        final KeyboardLayoutSet passwordSet = createKeyboardLayoutSet(subtype, editorInfo);
+        final KeyboardLayoutSetV2 passwordSet = createKeyboardLayoutSet(subtype, editorInfo);
         assertActionKey(tag, passwordSet, KeyboardId.ELEMENT_NUMBER, expectedKey);
+    }
+
+    // Using reduced here because full one takes ages
+    protected final List<InputMethodSubtype> getSubtypeListForActionTests() {
+        return getReducedSubtypesList();
     }
 }

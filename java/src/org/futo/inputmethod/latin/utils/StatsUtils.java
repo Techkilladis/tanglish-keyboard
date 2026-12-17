@@ -16,18 +16,23 @@
 
 package org.futo.inputmethod.latin.utils;
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.view.inputmethod.InputMethodSubtype;
 
 import org.futo.inputmethod.latin.DictionaryFacilitator;
 import org.futo.inputmethod.latin.RichInputMethodManager;
 import org.futo.inputmethod.latin.SuggestedWords;
+import org.futo.inputmethod.latin.settings.Settings;
 import org.futo.inputmethod.latin.settings.SettingsValues;
+import org.futo.inputmethod.latin.uix.PreferenceUtils;
+import org.futo.inputmethod.latin.uix.settings.BadWordMode;
+import org.futo.inputmethod.latin.uix.settings.BadWordsKt;
 
-import javax.annotation.Nullable;
+import java.util.Locale;
 
 @SuppressWarnings("unused")
 public final class StatsUtils {
-
     private StatsUtils() {
         // Intentional empty constructor.
     }
@@ -36,9 +41,37 @@ public final class StatsUtils {
             RichInputMethodManager richImm) {
     }
 
-    public static void onPickSuggestionManually(final SuggestedWords suggestedWords,
+    private static int swearCounter = 0;
+    private static void incrementSwearCounterAndEnableToggleIfThresholdReached(
+            final Context context,
+            final int weight
+    ) {
+        if(swearCounter == Integer.MIN_VALUE) return;
+
+        swearCounter += weight;
+        if(swearCounter >= 8) {
+            SharedPreferences prefs = PreferenceUtils.INSTANCE.getDefaultSharedPreferences(context);
+            if(!prefs.contains(Settings.PREF_BLOCK_POTENTIALLY_OFFENSIVE_2)) {
+                SharedPreferences.Editor editor = prefs.edit();
+                editor.putBoolean(Settings.PREF_BLOCK_POTENTIALLY_OFFENSIVE_2, false);
+                editor.apply();
+            }
+
+            swearCounter = Integer.MIN_VALUE;
+        }
+    }
+
+    public static void onPickSuggestionManually(
+            final Context context,
+            final SuggestedWords suggestedWords,
             final SuggestedWords.SuggestedWordInfo suggestionInfo,
             final DictionaryFacilitator dictionaryFacilitator) {
+        if(swearCounter != Integer.MIN_VALUE
+                && suggestionInfo.isKindOf(SuggestedWords.SuggestedWordInfo.KIND_TYPED)
+                && BadWordsKt.shouldBlockWord(getBadWordMode(), suggestionInfo.getWord())
+        ) {
+            incrementSwearCounterAndEnableToggleIfThresholdReached(context, 4);
+        }
     }
 
     public static void onBackspaceWordDelete(int wordLength) {
@@ -53,7 +86,7 @@ public final class StatsUtils {
     public static void onDeleteMultiCharInput(int multiCharLength) {
     }
 
-    public static void onRevertAutoCorrect() {
+    public static void onRevertAutoCorrect(final Context context, final String typedWord) {
     }
 
     public static void onRevertDoubleSpacePeriod() {
@@ -106,5 +139,29 @@ public final class StatsUtils {
     }
 
     public static void onDecoderLaggy(final int operation, final long duration) {
+    }
+
+    private static BadWordMode getBadWordMode() {
+        SettingsValues settings = Settings.getInstance().getCurrent();
+        return new BadWordMode(
+                settings.mLocale.getLanguage().toLowerCase(Locale.ROOT),
+                settings.mBlockSlurs,
+                settings.mBlockPotentiallyOffensive
+        );
+    }
+
+    public static void onWordLearned(final Context context, final String word) {
+        if(swearCounter != Integer.MIN_VALUE
+                && BadWordsKt.shouldBlockWord(getBadWordMode(), word)
+        ) {
+            incrementSwearCounterAndEnableToggleIfThresholdReached(context, 1);
+        }
+    }
+    public static void onWordUnlearned(final Context context, final String word) {
+        if(swearCounter != Integer.MIN_VALUE
+                && BadWordsKt.shouldBlockWord(getBadWordMode(), word)
+        ) {
+            incrementSwearCounterAndEnableToggleIfThresholdReached(context, -1);
+        }
     }
 }
