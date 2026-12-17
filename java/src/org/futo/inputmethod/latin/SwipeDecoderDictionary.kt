@@ -270,6 +270,9 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
         fun parseMetadataToGetCodename(content: String): String =
             CodenameParseJson.decodeFromString<ModelMetadata>(content).codename
 
+        internal fun normalizeAssetText(assetName: String, content: String): String =
+            if (assetName.endsWith(".json")) content.replace("\r\n", "\n") else content
+
         private val createdFiles = mutableSetOf<String>()
         fun getFilePath(context: Context, assetName: String): String {
             if(assetName.isEmpty()) return ""
@@ -285,8 +288,13 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
             }
             modelFile.parentFile?.mkdirs()
             assets.open(assetName).use { inputStream ->
-                modelFile.outputStream().use { outputStream ->
-                    inputStream.copyTo(outputStream)
+                if (assetName.endsWith(".json")) {
+                    val normalized = normalizeAssetText(assetName, inputStream.bufferedReader().readText())
+                    modelFile.writeText(normalized)
+                } else {
+                    modelFile.outputStream().use { outputStream ->
+                        inputStream.copyTo(outputStream)
+                    }
                 }
             }
 
@@ -333,12 +341,22 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
     private fun getOrInitDecoder(): SwipeDecoder = decoder ?: run {
         val swipeModelPath = getFilePath(context, SWIPE_MODEL)
 
-        val decoder = SwipeDecoder(
-            encoderPath = swipeModelPath,
-            beamWidth = BeamValues.highestBeam,
-            useExpansion = false, // ITrie contains expanded entries already
-            scoringPath = getFilePath(context, SCORING_ASSET)
-        )
+        val decoder = try {
+            SwipeDecoder(
+                encoderPath = swipeModelPath,
+                beamWidth = BeamValues.highestBeam,
+                useExpansion = false, // ITrie contains expanded entries already
+                scoringPath = getFilePath(context, SCORING_ASSET)
+            )
+        } catch (e: IllegalArgumentException) {
+            Log.w("SwipeDecoderDictionary", "Scoring file rejected, retrying with embedded scoring", e)
+            SwipeDecoder(
+                encoderPath = swipeModelPath,
+                beamWidth = BeamValues.highestBeam,
+                useExpansion = false,
+                scoringPath = null
+            )
+        }
 
         this.decoder = decoder
         applyPendingLayoutInfo()

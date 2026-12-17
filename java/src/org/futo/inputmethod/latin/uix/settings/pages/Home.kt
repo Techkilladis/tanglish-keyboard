@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -47,7 +48,10 @@ import org.futo.inputmethod.latin.R
 import org.futo.inputmethod.latin.uix.LocalKeyboardScheme
 import org.futo.inputmethod.latin.uix.LocalNavController
 import org.futo.inputmethod.latin.uix.SYSTEM_VOICE_INPUT_PACKAGE
+import org.futo.inputmethod.latin.uix.THEME_KEY
 import org.futo.inputmethod.latin.uix.TextEditPopupActivity
+import org.futo.inputmethod.latin.uix.theme.getThemeOption
+import org.futo.inputmethod.latin.uix.theme.orDefault
 import org.futo.inputmethod.latin.uix.USE_SYSTEM_VOICE_INPUT
 import org.futo.inputmethod.latin.uix.settings.NavigationItem
 import org.futo.inputmethod.latin.uix.settings.NavigationItemStyle
@@ -164,9 +168,16 @@ private fun HeroKeyboardPreviewCard(
     onOpenThemes: () -> Unit,
     onOpenTestBox: () -> Unit
 ) {
+    val context = LocalContext.current
     val scheme = LocalKeyboardScheme.current
     val haptic = LocalHapticFeedback.current
     val cardShape = RoundedCornerShape(18.dp)
+    val themeKey = useDataStoreValue(THEME_KEY)
+    val activeThemeName = getThemeOption(context, themeKey)?.orDefault(context)?.let {
+        if (it.name != 0) stringResource(it.name) else null
+    } ?: stringResource(R.string.theme_settings_title)
+    val openThemesLabel = stringResource(R.string.settings_home_open_themes)
+    val tryTypingLabel = stringResource(R.string.settings_try_typing_here)
 
     Column(
         modifier = Modifier
@@ -181,7 +192,7 @@ private fun HeroKeyboardPreviewCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable {
+                .clickable(role = Role.Button, onClickLabel = openThemesLabel) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onOpenThemes()
                 },
@@ -189,7 +200,7 @@ private fun HeroKeyboardPreviewCard(
             verticalAlignment = CenterVertically
         ) {
             Text(
-                text = "Neo-Tactile Ink",
+                text = activeThemeName,
                 style = Typography.Body.Medium,
                 color = scheme.onSurface
             )
@@ -201,7 +212,7 @@ private fun HeroKeyboardPreviewCard(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = "Themes",
+                    text = stringResource(R.string.theme_settings_title),
                     style = Typography.Small.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.secondary
                 )
@@ -215,7 +226,7 @@ private fun HeroKeyboardPreviewCard(
                 .clip(RoundedCornerShape(12.dp))
                 .background(scheme.keyboardSurface)
                 .border(1.dp, scheme.outlineVariant, RoundedCornerShape(12.dp))
-                .clickable {
+                .clickable(role = Role.Button, onClickLabel = openThemesLabel) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onOpenThemes()
                 }
@@ -309,7 +320,7 @@ private fun HeroKeyboardPreviewCard(
                 .clip(RoundedCornerShape(12.dp))
                 .background(scheme.keyboardSurface)
                 .border(1.dp, scheme.outlineVariant, RoundedCornerShape(12.dp))
-                .clickable {
+                .clickable(role = Role.Button, onClickLabel = tryTypingLabel) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onOpenTestBox()
                 }
@@ -370,24 +381,32 @@ fun HomeScreen(navController: NavHostController = rememberNavController()) {
 
                 Spacer(Modifier.width(8.dp))
 
+                val searchLabel = stringResource(R.string.settings_search_menu_title)
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(scheme.keyboardContainer)
-                        .border(1.dp, scheme.outlineVariant, CircleShape)
-                        .clickable {
+                        .clickable(role = Role.Button, onClickLabel = searchLabel) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             navController.navigate("search")
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        Icons.Default.Search,
-                        contentDescription = stringResource(R.string.settings_search_menu_title),
-                        tint = scheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(scheme.keyboardContainer)
+                            .border(1.dp, scheme.outlineVariant, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = searchLabel,
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
@@ -398,7 +417,7 @@ fun HomeScreen(navController: NavHostController = rememberNavController()) {
                 onOpenTestBox = openTestEditor
             )
 
-            SettingsGroupSection(title = "Script & typing") {
+            SettingsGroupSection(title = stringResource(R.string.settings_home_group_script_typing)) {
                 NavigationItem(
                     title = stringResource(R.string.language_settings_title),
                     style = NavigationItemStyle.HomePrimary,
@@ -421,7 +440,7 @@ fun HomeScreen(navController: NavHostController = rememberNavController()) {
                 )
             }
 
-            SettingsGroupSection(title = "Look & Lexicon") {
+            SettingsGroupSection(title = stringResource(R.string.settings_home_group_look_lexicon)) {
                 NavigationItem(
                     title = stringResource(R.string.theme_settings_title),
                     style = NavigationItemStyle.HomeTertiary,
@@ -451,7 +470,7 @@ fun HomeScreen(navController: NavHostController = rememberNavController()) {
                 )
             }
 
-            SettingsGroupSection(title = "System & help") {
+            SettingsGroupSection(title = stringResource(R.string.settings_home_group_system_help)) {
                 NavigationItem(
                     title = stringResource(R.string.settings_check_for_updates_manually),
                     style = NavigationItemStyle.Misc,

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -64,7 +65,7 @@ fun ActionItem(action: Action, modifier: Modifier = Modifier, dragIcon: Boolean 
     Surface(color = LocalKeyboardScheme.current.keyboardContainer,
         modifier = modifier
             .fillMaxWidth()
-            .height(92.dp),
+            .heightIn(min = 92.dp),
         shape = RoundedCornerShape(16.dp)
     ) {
         CompositionLocalProvider(LocalContentColor provides LocalKeyboardScheme.current.onKeyboardContainer) {
@@ -106,7 +107,7 @@ fun ActionItem(action: Action, modifier: Modifier = Modifier, dragIcon: Boolean 
                         modifier = Modifier.align(
                             CenterHorizontally
                         ),
-                        style = Typography.Small.copy(lineHeight = 12.sp),
+                        style = Typography.Small,
                         textAlign = TextAlign.Center
                     )
                 }

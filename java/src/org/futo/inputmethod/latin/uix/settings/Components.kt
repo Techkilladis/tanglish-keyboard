@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -88,6 +90,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
@@ -107,6 +110,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import org.futo.inputmethod.latin.R
@@ -116,6 +120,22 @@ import org.futo.inputmethod.latin.uix.SettingsKey
 import org.futo.inputmethod.latin.uix.getSettingBlocking
 import org.futo.inputmethod.latin.uix.theme.Typography
 import kotlin.math.pow
+
+@Composable
+fun rememberReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        try {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        } catch (_: Exception) {
+            false
+        }
+    }
+}
 
 @Composable
 fun ScreenTitle(title: String, showBack: Boolean = false, navController: NavHostController? = LocalNavController.current ?: rememberNavController()) {
@@ -129,26 +149,34 @@ fun ScreenTitle(title: String, showBack: Boolean = false, navController: NavHost
             verticalAlignment = CenterVertically
         ) {
             if (showBack) {
+                val backLabel = stringResource(R.string.settings_navigate_back)
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(scheme.keyboardContainer)
-                        .border(1.dp, scheme.outlineVariant, CircleShape)
-                        .clickable(onClickLabel = "Navigate back") {
+                        .clickable(role = Role.Button, onClickLabel = backLabel) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            navController!!.navigateUp()
+                            navController?.navigateUp()
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        Icons.Default.ArrowBack,
-                        contentDescription = null,
-                        tint = scheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(scheme.keyboardContainer)
+                            .border(1.dp, scheme.outlineVariant, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.ArrowBack,
+                            contentDescription = null,
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(4.dp))
             }
             Text(
                 title,
@@ -222,8 +250,8 @@ fun WarningTip(text: String = "This is an example tip") {
             inlineContent = mapOf(
                 "icon" to InlineTextContent(
                     Placeholder(
-                        width = with(LocalDensity.current) { 24.dp.toPx().toSp() },
-                        height = with(LocalDensity.current) { 24.dp.toPx().toSp() },
+                        width = 24.sp,
+                        height = 24.sp,
                         placeholderVerticalAlign = PlaceholderVerticalAlign.Center
                     )
                 ){
@@ -271,11 +299,12 @@ fun SettingItem(
     }
 
     val haptic = LocalHapticFeedback.current
+    val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && !disabled && (onClick != null || onSubmenuNavigate != null)) 0.985f else 1f,
-        animationSpec = tween(120, easing = FastOutSlowInEasing),
+        targetValue = if (!reducedMotion && isPressed && !disabled && (onClick != null || onSubmenuNavigate != null)) 0.985f else 1f,
+        animationSpec = tween(if (reducedMotion) 0 else 120, easing = FastOutSlowInEasing),
         label = "settingRowPress"
     )
 
@@ -444,7 +473,7 @@ fun SettingToggleRaw(
             },
             enabled = !disabled,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = scheme.onPrimary,
                 checkedTrackColor = scheme.primary,
                 checkedBorderColor = scheme.primary,
                 uncheckedThumbColor = scheme.onSurfaceVariant,
@@ -908,7 +937,7 @@ fun CollapsibleSection(title: String, modifier: Modifier = Modifier, section: @C
 
     Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable {
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
                 expanded = !expanded
             }.padding(16.dp).semantics {
                 stateDescription = resources.getString(
@@ -932,7 +961,12 @@ fun CollapsibleSection(title: String, modifier: Modifier = Modifier, section: @C
             )
         }
 
-        AnimatedVisibility(expanded, enter = expandVertically(), exit = shrinkVertically()) {
+        val reducedMotion = rememberReducedMotion()
+        AnimatedVisibility(
+            expanded,
+            enter = if (reducedMotion) EnterTransition.None else expandVertically(),
+            exit = if (reducedMotion) ExitTransition.None else shrinkVertically()
+        ) {
             Column {
                 section()
             }
@@ -964,7 +998,7 @@ fun<T> DropDownPicker(
                 if(expanded) { 2.dp } else { 1.dp },
                 MaterialTheme.colorScheme.outline,
                 DropDownShape
-            ).heightIn(min = 44.dp).clip(DropDownShape).clickable {
+            ).heightIn(min = 48.dp).clip(DropDownShape).clickable {
                 expanded = !expanded
             }.padding(16.dp).semantics {
                 stateDescription = resources.getString(
@@ -1011,7 +1045,7 @@ fun<T> DropDownPicker(
                 ) {
                     options.forEach {
                         Box(
-                            Modifier.fillMaxWidth().heightIn(min = 44.dp).background(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).background(
                                 if(selection == it) {
                                     LocalKeyboardScheme.current.onSurfaceTransparent
                                 } else {

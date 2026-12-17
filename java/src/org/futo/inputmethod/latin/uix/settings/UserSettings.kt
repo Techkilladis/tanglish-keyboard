@@ -59,8 +59,8 @@ fun userSettingNavigationItem(
             icon = icon?.let { painterResource(it) },
             subtitle = subtitle?.let { stringResource(it) },
             navigate = {
-                if(navigateTo != null) navController!!.navigate(navigateTo)
-                navigate?.invoke(navController!!)
+                if(navigateTo != null) navController?.navigate(navigateTo)
+                if(navController != null) navigate?.invoke(navController)
             }
         )
     }
@@ -90,7 +90,7 @@ fun userSettingToggleSharedPrefs(
             disabled = disabled(),
             icon = icon,
             onSubmenuNavigate = submenu?.let {{
-                navController!!.navigate(it)
+                navController?.navigate(it)
             }},
         )
     }
