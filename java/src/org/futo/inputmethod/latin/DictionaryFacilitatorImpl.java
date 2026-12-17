@@ -36,6 +36,7 @@ import org.futo.inputmethod.latin.common.StringUtils;
 import org.futo.inputmethod.latin.permissions.PermissionsUtil;
 import org.futo.inputmethod.latin.personalization.LearnedWordPromoter;
 import org.futo.inputmethod.latin.personalization.UserHistoryDictionary;
+import org.futo.inputmethod.latin.personalization.WordPairContextTracker;
 import org.futo.inputmethod.latin.settings.Settings;
 import org.futo.inputmethod.latin.settings.SettingsValues;
 import org.futo.inputmethod.latin.settings.SettingsValuesForSuggestion;
@@ -84,6 +85,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             word -> kotlin.Unit.INSTANCE,
             512
     );
+    private final WordPairContextTracker mWordPairContextTracker = new WordPairContextTracker();
     private volatile CountDownLatch mLatchForWaitingLoadingMainDictionaries = new CountDownLatch(0);
     // To synchronize assigning mDictionaryGroup to ensure closing dictionaries.
     private final Object mLock = new Object();
@@ -711,9 +713,12 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         if(mostConfidentDictionary == null) return;
         if(mostConfidentDictionary.mConfidence == 0 && mDictionaryGroups.size() > 1) return;
         mLearnedWordPromoter.setLocale(mostConfidentDictionary.mLocale);
+        mWordPairContextTracker.setLocale(mostConfidentDictionary.mLocale);
         for (int i = 0; i < words.length; i++) {
             final String currentWord = words[i];
             final boolean wasCurrentWordAutoCapitalized = i == 0 && wasAutoCapitalized;
+            final String prevWord = extractPreviousWord(ngramContextForCurrentWord);
+            mWordPairContextTracker.recordWordPair(prevWord, currentWord, isLearningAllowed);
             final LearnedWordPromoter.PromotionResult result = mLearnedWordPromoter.recordCommittedWord(
                     currentWord, wasCurrentWordAutoCapitalized, isExplicitCandidateTap, true);
             if (result == LearnedWordPromoter.PromotionResult.PROMOTED
@@ -826,6 +831,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         // TODO: Decide whether or not to remove the word on EVENT_BACKSPACE.
         if (eventType != Constants.EVENT_BACKSPACE) {
             mLearnedWordPromoter.unlearn(word);
+            mWordPairContextTracker.unlearnWord(word);
             removeWord(Dictionary.TYPE_USER_HISTORY, word);
         }
 
@@ -908,6 +914,8 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             }
         }
 
+        final String prevWord = extractPreviousWord(ngramContext);
+
         if(DictionaryFacilitatorImpl.swipeDecoderDictionary != null) {
             SwipeDecoderDictionary.updateKeyboard(keyboard);
             updateSwipeLayoutAndDictsIfNeeded(Settings.getInstance().getCurrent(), keyboard);
@@ -918,6 +926,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
                             inputStyle == SuggestedWords.INPUT_STYLE_TAIL_BATCH, getTrieWeights());
 
                 if (dictionarySuggestions != null) {
+                    applyWordPairContextRanking(prevWord, dictionarySuggestions, true /* isBatchMode */);
                     suggestionResults.addAll(dictionarySuggestions);
                     if (null != suggestionResults.mRawSuggestions) {
                         suggestionResults.mRawSuggestions.addAll(dictionarySuggestions);
@@ -944,13 +953,79 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
                                 weightForLocale, weightOfLangModelVsSpatialModel);
                 if (null == dictionarySuggestions) continue;
                 applyPreferredCasingToSuggestions(dictionarySuggestions);
+                applyWordPairContextRanking(prevWord, dictionarySuggestions, composedData.mIsBatchMode);
                 suggestionResults.addAll(dictionarySuggestions);
                 if (null != suggestionResults.mRawSuggestions) {
                     suggestionResults.mRawSuggestions.addAll(dictionarySuggestions);
                 }
             }
         }
+        if (!composedData.mIsBatchMode && TextUtils.isEmpty(composedData.mTypedWord) && prevWord != null) {
+            addWordPairNextWordCandidates(prevWord, suggestionResults);
+        }
         return suggestionResults;
+    }
+
+    @Nullable
+    private static String extractPreviousWord(@Nullable final NgramContext ngramContext) {
+        if (ngramContext == null || ngramContext.isNthPrevWordBeginningOfSentence(1)) {
+            return null;
+        }
+        final CharSequence prev = ngramContext.getNthPrevWord(1);
+        if (prev == null) return null;
+        final String prevStr = prev.toString().trim();
+        return prevStr.isEmpty() ? null : prevStr;
+    }
+
+    private void applyWordPairContextRanking(@Nullable final String prevWord,
+            final ArrayList<SuggestedWordInfo> suggestions, final boolean isBatchMode) {
+        if (prevWord == null || suggestions.isEmpty()) return;
+        boolean anyBoosted = false;
+        for (int i = 0; i < suggestions.size(); i++) {
+            final SuggestedWordInfo info = suggestions.get(i);
+            final int boostedScore = mWordPairContextTracker.scoreWithContext(
+                    prevWord, info.mWord, info.mScore, isBatchMode);
+            if (boostedScore != info.mScore) {
+                final SuggestedWordInfo updated = new SuggestedWordInfo(
+                        info.mWord, info.mPrevWordsContext, boostedScore, info.mKindAndFlags,
+                        info.mSourceDict, info.mIndexOfTouchPointOfSecondWord,
+                        info.mAutoCommitFirstWordConfidence, info.mCandidateIndex,
+                        info.mCandidateDescription);
+                updated.mOriginatesFromTransformerLM = info.mOriginatesFromTransformerLM;
+                updated.mOriginatesFromSwipeModel = info.mOriginatesFromSwipeModel;
+                suggestions.set(i, updated);
+                anyBoosted = true;
+            }
+        }
+        if (anyBoosted) {
+            Collections.sort(suggestions, (a, b) -> Integer.compare(b.mScore, a.mScore));
+        }
+    }
+
+    private void addWordPairNextWordCandidates(final String prevWord,
+            final SuggestionResults suggestionResults) {
+        final List<WordPairContextTracker.NextWordCandidate> nextWords =
+                mWordPairContextTracker.getNextWordCandidates(prevWord, SuggestedWords.MAX_SUGGESTIONS);
+        if (nextWords.isEmpty()) return;
+
+        final HashSet<String> existingLower = new HashSet<>();
+        for (final SuggestedWordInfo info : suggestionResults) {
+            existingLower.add(info.mWord.toLowerCase(getPrimaryLocale()));
+        }
+        for (final WordPairContextTracker.NextWordCandidate candidate : nextWords) {
+            if (existingLower.contains(candidate.getWord())) continue;
+            final String wordWithCasing = mLearnedWordPromoter.getPreferredCasing(candidate.getWord());
+            final int score = mWordPairContextTracker.scoreForNextWordPrediction(candidate.getFrequency());
+            final SuggestedWordInfo info = new SuggestedWordInfo(
+                    wordWithCasing, prevWord, score, SuggestedWordInfo.KIND_PREDICTION,
+                    null /* sourceDict */, SuggestedWordInfo.NOT_AN_INDEX,
+                    SuggestedWordInfo.NOT_A_CONFIDENCE);
+            suggestionResults.add(info);
+            if (suggestionResults.mRawSuggestions != null) {
+                suggestionResults.mRawSuggestions.add(info);
+            }
+            existingLower.add(candidate.getWord());
+        }
     }
 
     private void applyPreferredCasingToSuggestions(final ArrayList<SuggestedWordInfo> suggestions) {
