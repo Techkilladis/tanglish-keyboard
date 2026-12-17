@@ -1,7 +1,9 @@
 package org.futo.inputmethod.latin.uix.settings
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,6 +12,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -109,25 +119,47 @@ import kotlin.math.pow
 
 @Composable
 fun ScreenTitle(title: String, showBack: Boolean = false, navController: NavHostController? = LocalNavController.current ?: rememberNavController()) {
-    val rowModifier = if(showBack) {
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClickLabel = "Navigate back") {
-                navController!!.navigateUp()
+    val scheme = LocalKeyboardScheme.current
+    val haptic = LocalHapticFeedback.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = CenterVertically
+        ) {
+            if (showBack) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(scheme.keyboardContainer)
+                        .border(1.dp, scheme.outlineVariant, CircleShape)
+                        .clickable(onClickLabel = "Navigate back") {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            navController!!.navigateUp()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.ArrowBack,
+                        contentDescription = null,
+                        tint = scheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
             }
-    } else {
-        Modifier.fillMaxWidth()
-    }
-    Row(modifier = rowModifier) {
-        Spacer(modifier = Modifier.width(16.dp))
-
-        if(showBack) {
-            Icon(Icons.Default.ArrowBack, contentDescription = null, modifier = Modifier.align(CenterVertically))
-            Spacer(modifier = Modifier.width(18.dp))
+            Text(
+                title,
+                style = Typography.Heading.Medium,
+                color = scheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
         }
-        Text(title, style = Typography.Heading.Medium, modifier = Modifier
-            .align(CenterVertically)
-            .padding(0.dp, 16.dp))
+        if (showBack) {
+            HorizontalDivider(thickness = 1.dp, color = scheme.outlineVariant)
+        }
     }
 }
 
@@ -147,16 +179,20 @@ fun ScreenTitleWithIcon(title: String, painter: Painter) {
 @Composable
 @Preview
 fun Tip(text: String = "This is an example tip") {
+    val scheme = LocalKeyboardScheme.current
     Surface(
-        color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier
+        color = scheme.primaryContainer,
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(8.dp), shape = RoundedCornerShape(4.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .border(1.dp, scheme.primary.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+        shape = RoundedCornerShape(14.dp)
     ) {
         Text(
             text,
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(14.dp),
             style = Typography.Body.RegularMl,
-            color = MaterialTheme.colorScheme.onPrimaryContainer
+            color = scheme.onPrimaryContainer
         )
     }
 }
@@ -164,10 +200,14 @@ fun Tip(text: String = "This is an example tip") {
 @Composable
 @Preview
 fun WarningTip(text: String = "This is an example tip") {
+    val scheme = LocalKeyboardScheme.current
     Surface(
-        color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier
+        color = scheme.errorContainer,
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(8.dp), shape = RoundedCornerShape(4.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .border(1.dp, scheme.error.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+        shape = RoundedCornerShape(14.dp)
     ) {
 
         Text(
@@ -176,9 +216,9 @@ fun WarningTip(text: String = "This is an example tip") {
                 append(' ')
                 append(text)
             },
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(14.dp),
             style = Typography.Body.RegularMl,
-            color = MaterialTheme.colorScheme.onErrorContainer,
+            color = scheme.onErrorContainer,
             inlineContent = mapOf(
                 "icon" to InlineTextContent(
                     Placeholder(
@@ -230,23 +270,45 @@ fun SettingItem(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && !disabled && (onClick != null || onSubmenuNavigate != null)) 0.985f else 1f,
+        animationSpec = tween(120, easing = FastOutSlowInEasing),
+        label = "settingRowPress"
+    )
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(0.dp, if(compact) { 48.dp } else { 68.dp })
+            .scale(pressScale)
+            .defaultMinSize(0.dp, if(compact) { 48.dp } else { 64.dp })
             .let {
                 if(onClick != null && onSubmenuNavigate == null) {
-                    it.clickable(enabled = !disabled, onClick = {
-                        if (!disabled) {
-                            onClick()
+                    it.clickable(
+                        interactionSource = interactionSource,
+                        indication = androidx.compose.foundation.LocalIndication.current,
+                        enabled = !disabled,
+                        onClick = {
+                            if (!disabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onClick()
+                            }
                         }
-                    })
+                    )
                 } else if(onSubmenuNavigate != null) {
-                    it.clickable(enabled = !disabled, onClick = {
-                        if (!disabled) {
-                            onSubmenuNavigate()
+                    it.clickable(
+                        interactionSource = interactionSource,
+                        indication = androidx.compose.foundation.LocalIndication.current,
+                        enabled = !disabled,
+                        onClick = {
+                            if (!disabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSubmenuNavigate()
+                            }
                         }
-                    })
+                    )
                 } else {
                     it
                 }
@@ -370,11 +432,26 @@ fun SettingToggleRaw(
         onSubmenuNavigate = onSubmenuNavigate,
         compact = compact
     ) {
-        Switch(checked = enabled, onCheckedChange = {
-            if (!disabled) {
-                setValue(!enabled)
-            }
-        }, enabled = !disabled)
+        val scheme = LocalKeyboardScheme.current
+        val haptic = LocalHapticFeedback.current
+        Switch(
+            checked = enabled,
+            onCheckedChange = {
+                if (!disabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    setValue(!enabled)
+                }
+            },
+            enabled = !disabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = scheme.primary,
+                checkedBorderColor = scheme.primary,
+                uncheckedThumbColor = scheme.onSurfaceVariant,
+                uncheckedTrackColor = scheme.keyboardContainerVariant,
+                uncheckedBorderColor = scheme.outlineVariant
+            )
+        )
     }
 }
 
@@ -670,6 +747,7 @@ enum class NavigationItemStyle {
 
 @Composable
 fun NavigationItem(title: String, style: NavigationItemStyle, navigate: () -> Unit, icon: Painter? = null, subtitle: String? = null, compact: Boolean = false) {
+    val scheme = LocalKeyboardScheme.current
     SettingItem(
         title = title,
         subtitle = subtitle,
@@ -677,46 +755,59 @@ fun NavigationItem(title: String, style: NavigationItemStyle, navigate: () -> Un
         compact = compact,
         icon = {
             icon?.let {
-                val circleColor = when(style) {
-                    NavigationItemStyle.HomePrimary -> MaterialTheme.colorScheme.primaryContainer
-                    NavigationItemStyle.HomeSecondary -> MaterialTheme.colorScheme.secondaryContainer
-                    NavigationItemStyle.HomeTertiary -> MaterialTheme.colorScheme.tertiaryContainer
+                val isHome = style == NavigationItemStyle.HomePrimary ||
+                    style == NavigationItemStyle.HomeSecondary ||
+                    style == NavigationItemStyle.HomeTertiary
 
-                    NavigationItemStyle.MiscNoArrow,
-                    NavigationItemStyle.Misc,
-                    NavigationItemStyle.ExternalLink,
-                    NavigationItemStyle.Mail -> Color.Transparent
+                val badgeBg = if (isHome) scheme.keyboardContainerVariant else Color.Transparent
+                val badgeBorder = if (isHome) scheme.outlineVariant else Color.Transparent
+                val iconColor = when (style) {
+                    NavigationItemStyle.HomePrimary -> scheme.secondary
+                    NavigationItemStyle.HomeSecondary -> scheme.primary
+                    NavigationItemStyle.HomeTertiary -> scheme.secondary
+                    else -> scheme.onSurfaceVariant
                 }
 
-                val iconColor = when(style) {
-                    NavigationItemStyle.HomePrimary -> MaterialTheme.colorScheme.onPrimaryContainer
-                    NavigationItemStyle.HomeSecondary -> MaterialTheme.colorScheme.onSecondaryContainer
-                    NavigationItemStyle.HomeTertiary -> MaterialTheme.colorScheme.onTertiaryContainer
-
-                    NavigationItemStyle.MiscNoArrow,
-                    NavigationItemStyle.Mail,
-                    NavigationItemStyle.ExternalLink,
-                    NavigationItemStyle.Misc -> LocalContentColor.current.copy(alpha = 0.75f)
-                }
-
-                Canvas(modifier = Modifier.size(48.dp)) {
-                    drawCircle(circleColor, this.size.maxDimension / 2.4f)
-                    translate(
-                        left = this.size.width / 2.0f - icon.intrinsicSize.width / 2.0f,
-                        top = this.size.height / 2.0f - icon.intrinsicSize.height / 2.0f
-                    ) {
-                        with(icon) {
-                            draw(icon.intrinsicSize, colorFilter = ColorFilter.tint(iconColor))
-                        }
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(badgeBg)
+                        .then(
+                            if (isHome) Modifier.border(1.dp, badgeBorder, RoundedCornerShape(11.dp))
+                            else Modifier
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = icon,
+                        contentDescription = null,
+                        tint = iconColor,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
     ) {
         when(style) {
-            NavigationItemStyle.Misc -> Icon(Icons.Default.ArrowForward, contentDescription = null)
-            NavigationItemStyle.Mail -> Icon(Icons.Default.Send, contentDescription = null)
-            NavigationItemStyle.ExternalLink -> Icon(painterResource(R.drawable.external_link), contentDescription = null)
+            NavigationItemStyle.Misc -> Icon(
+                Icons.Default.ArrowForward,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            NavigationItemStyle.Mail -> Icon(
+                Icons.Default.Send,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            NavigationItemStyle.ExternalLink -> Icon(
+                painterResource(R.drawable.external_link),
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
             else -> {}
         }
     }

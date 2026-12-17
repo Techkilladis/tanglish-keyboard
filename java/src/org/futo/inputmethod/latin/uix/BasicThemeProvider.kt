@@ -251,9 +251,53 @@ class BasicThemeProvider(val context: Context, val colorScheme: KeyboardColorSch
         addState(stateSet, drawable)
     }
 
+    private fun makeTactileKeyDrawable(
+        @ColorInt color: Int,
+        radius: Float,
+        @ColorInt rimColor: Int,
+        @ColorInt bottomShadowColor: Int,
+        pressed: Boolean
+    ): Drawable {
+        if (color == android.graphics.Color.TRANSPARENT) {
+            return coloredRoundedRectangle(color, radius)
+        }
+        val strokePx = dp(1.dp).toInt().coerceAtLeast(1)
+        val depthPx = dp(1.5.dp).toInt().coerceAtLeast(1)
+        val shadow = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(bottomShadowColor)
+        }
+        val face = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(color)
+            setStroke(strokePx, rimColor)
+        }
+        return LayerDrawable(arrayOf(shadow, face)).apply {
+            if (pressed) {
+                // Depress the keycap face down by depthPx on press
+                setLayerInset(0, 0, depthPx, 0, 0)
+                setLayerInset(1, 0, depthPx, 0, 0)
+            } else {
+                setLayerInset(0, 0, depthPx, 0, 0)
+                setLayerInset(1, 0, 0, 0, depthPx)
+            }
+        }
+    }
+
     private fun makeVisualStyle(background: Int, foreground: Int, highlight: Int, foregroundPressed: Int, roundedness: Dp): VisualStyleDescriptor {
-        val bg = coloredRoundedRectangle(background, dp(roundedness))
-        val bgPressed = coloredRoundedRectangle(Color(highlight).compositeOver(Color(background)).toArgb(), dp(roundedness))
+        val radiusPx = dp(roundedness)
+        val rimColor = colorScheme.outlineVariant.copy(alpha = 0.85f).toArgb()
+        val shadowColor = Color.Black.copy(alpha = 0.45f).toArgb()
+        val bg = makeTactileKeyDrawable(background, radiusPx, rimColor, shadowColor, pressed = false)
+        val bgPressed = makeTactileKeyDrawable(
+            Color(highlight).compositeOver(Color(background)).toArgb(),
+            radiusPx,
+            colorScheme.primary.copy(alpha = 0.55f).toArgb(),
+            shadowColor,
+            pressed = true
+        )
         val fgPressed = Color(foregroundPressed).compositeOver(Color(foreground)).toArgb()
 
         val flickBg = Color(foreground).let {
@@ -268,7 +312,7 @@ class BasicThemeProvider(val context: Context, val colorScheme: KeyboardColorSch
 
             backgroundDrawableFlicking = buildMap {
                 Direction.entries.forEach {
-                    put(it, FlickClipDrawable(bgPressed, coloredRoundedRectangle(flickBg, dp(roundedness)), it))
+                    put(it, FlickClipDrawable(bgPressed, coloredRoundedRectangle(flickBg, radiusPx), it))
                 }
                 put(null, bgPressed)
             }
@@ -421,7 +465,7 @@ class BasicThemeProvider(val context: Context, val colorScheme: KeyboardColorSch
         keyboardBackground = coloredRectangle(0x00000000)
 
         val roundness = advanced.keyRoundness
-        val keyCornerRadius = 9.dp * roundness
+        val keyCornerRadius = 10.dp * roundness
 
         val spaceCornerRadius = if(keyBorders) {
             keyCornerRadius
@@ -429,7 +473,7 @@ class BasicThemeProvider(val context: Context, val colorScheme: KeyboardColorSch
             48.dp * roundness
         }
 
-        val actionKeyRadius = 128.dp * roundness
+        val actionKeyRadius = 12.dp * roundness
 
         keyStyles = mapOf(
             KeyVisualStyle.Action to if(expertMode) {

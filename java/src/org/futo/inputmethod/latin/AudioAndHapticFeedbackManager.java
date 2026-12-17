@@ -18,6 +18,8 @@ package org.futo.inputmethod.latin;
 
 import android.content.Context;
 import android.media.AudioManager;
+import android.os.Build;
+import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -60,7 +62,7 @@ public final class AudioAndHapticFeedbackManager {
 
     public void performHapticAndAudioFeedback(final int code,
             final View viewToPerformHapticFeedbackOn) {
-        performHapticFeedback(viewToPerformHapticFeedbackOn, false);
+        performHapticFeedbackForCode(code, viewToPerformHapticFeedbackOn, false);
         performAudioFeedback(code);
     }
 
@@ -109,17 +111,35 @@ public final class AudioAndHapticFeedbackManager {
     }
 
     public void performHapticFeedback(final View viewToPerformHapticFeedbackOn, final boolean repeatKey) {
-        if (!mSettingsValues.mVibrateOn) {
+        performHapticFeedbackForCode(Constants.NOT_A_CODE, viewToPerformHapticFeedbackOn, repeatKey);
+    }
+
+    public void performHapticFeedbackForCode(final int code, final View viewToPerformHapticFeedbackOn, final boolean repeatKey) {
+        if (mSettingsValues == null || !mSettingsValues.mVibrateOn) {
             return;
         }
+        final boolean isAnchorKey = code == Constants.CODE_SPACE
+                || code == Constants.CODE_ENTER
+                || code == Constants.CODE_DELETE;
         if (mSettingsValues.mKeypressVibrationDuration >= 0) {
-            vibrate(mSettingsValues.mKeypressVibrationDuration / (repeatKey ? 2 : 1));
+            long baseDuration = mSettingsValues.mKeypressVibrationDuration / (repeatKey ? 2 : 1);
+            if (isAnchorKey && !repeatKey && baseDuration > 0) {
+                baseDuration = baseDuration + 4L;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && mVibrator != null && baseDuration > 0) {
+                final int amplitude = isAnchorKey ? 180 : 120;
+                mVibrator.vibrate(VibrationEffect.createOneShot(baseDuration, amplitude));
+            } else {
+                vibrate(baseDuration);
+            }
             return;
         }
         // Go ahead with the system default
         if (viewToPerformHapticFeedbackOn != null) {
-            viewToPerformHapticFeedbackOn.performHapticFeedback(
-                    HapticFeedbackConstants.KEYBOARD_TAP);
+            final int constant = (isAnchorKey && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                    ? HapticFeedbackConstants.CONFIRM
+                    : HapticFeedbackConstants.KEYBOARD_TAP;
+            viewToPerformHapticFeedbackOn.performHapticFeedback(constant);
         }
     }
 

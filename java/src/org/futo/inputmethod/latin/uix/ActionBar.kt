@@ -6,7 +6,10 @@ import android.os.Build
 import android.util.Log
 import android.view.View
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -348,10 +351,20 @@ fun RowScope.SuggestionItem(words: SuggestedWords, idx: Int, isPrimary: Boolean,
         false -> suggestionStyleAlternative
     }.copy(color = color).withCustomFont(potentiallyCompatEmojiFont)
 
+    val isPrimaryPill = isAutocorrect && word != null
     Box(
         modifier = textButtonModifier
             .weight(1.0f)
             .fillMaxHeight()
+            .padding(vertical = 3.dp, horizontal = 2.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .then(
+                if (isPrimaryPill) {
+                    Modifier
+                        .background(LocalKeyboardScheme.current.primaryTransparent)
+                        .border(1.dp, LocalKeyboardScheme.current.primary.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                } else Modifier
+            )
             .combinedClickable(
                 enabled = word != null,
                 onClick = onClick,
@@ -717,9 +730,20 @@ fun RowScope.ScriptModeTogglePill(
     }
 
     val currentMode = ScriptMode.fromStorageValue(storedMode)
-    val bgCol = LocalKeyboardScheme.current.keyboardContainer
-    val activeCol = LocalKeyboardScheme.current.primary
-    val inactiveCol = LocalKeyboardScheme.current.onKeyboardContainer.copy(alpha = 0.55f)
+    val isTranslit = currentMode == ScriptMode.TRANSLITERATION
+    val scheme = LocalKeyboardScheme.current
+    val bgCol by animateColorAsState(
+        targetValue = if (isTranslit) scheme.primary else scheme.keyboardContainer,
+        animationSpec = tween(150),
+        label = "scriptPillBg"
+    )
+    val borderCol by animateColorAsState(
+        targetValue = if (isTranslit) scheme.primary else scheme.outlineVariant,
+        animationSpec = tween(150),
+        label = "scriptPillBorder"
+    )
+    val activeCol = if (isTranslit) scheme.onPrimary else scheme.secondary
+    val inactiveCol = if (isTranslit) scheme.onPrimary.copy(alpha = 0.65f) else scheme.onKeyboardContainer.copy(alpha = 0.50f)
 
     Row(
         modifier = Modifier
@@ -728,6 +752,7 @@ fun RowScope.ScriptModeTogglePill(
             .height(32.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(bgCol)
+            .border(1.dp, borderCol, RoundedCornerShape(16.dp))
             .semantics {
                 testTag = "ScriptModeTogglePill"
                 contentDescription = "Script Mode: ${currentMode.pillLabel}"

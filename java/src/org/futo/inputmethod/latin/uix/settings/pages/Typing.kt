@@ -23,12 +23,28 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import org.futo.inputmethod.latin.AudioAndHapticFeedbackManager
+import org.futo.inputmethod.latin.common.Constants
+import org.futo.inputmethod.latin.uix.LocalKeyboardScheme
+import org.futo.inputmethod.latin.uix.settings.NavigationItem
+import org.futo.inputmethod.latin.uix.settings.SettingSlider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -1018,9 +1034,14 @@ val TypingSettingsMenu = UserSettingsMenu(
     )
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Preview(showBackground = true)
 @Composable
 fun KeyboardAndTypingScreen(navController: NavHostController = rememberNavController()) {
+    val scheme = LocalKeyboardScheme.current
+    val haptic = LocalHapticFeedback.current
+    val showHapticsSheet = remember { mutableStateOf(false) }
+
     ScrollableList {
         if(IMESettingsMenu.visibilityCheck!!()) {
             ScreenTitle("", showBack = true, navController)
@@ -1042,9 +1063,100 @@ fun KeyboardAndTypingScreen(navController: NavHostController = rememberNavContro
             )
         }
 
+        // Quick-tweak card opening the Haptics & Feel Bottom Sheet
+        val cardShape = RoundedCornerShape(16.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clip(cardShape)
+                .background(scheme.keyboardContainer)
+                .border(1.dp, scheme.outlineVariant, cardShape)
+        ) {
+            NavigationItem(
+                title = "Tune haptics & keycap feel",
+                subtitle = "Test vibration pulse and adjust strength",
+                style = NavigationItemStyle.Misc,
+                navigate = { showHapticsSheet.value = true }
+            )
+        }
+
         KeyboardSettingsMenu.render(showBack = false, showTitle = false)
         TypingSettingsMenu.render(showBack = false)
 
         BottomSpacer()
+    }
+
+    if (showHapticsSheet.value) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showHapticsSheet.value = false },
+            sheetState = sheetState,
+            containerColor = scheme.keyboardContainer,
+            contentColor = scheme.onSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "Haptics & keycap feel",
+                    style = Typography.Heading.Medium,
+                    color = scheme.onSurface
+                )
+
+                val defaultVibrationLabel = stringResource(R.string.typing_settings_vibration_strength_default)
+                SettingSlider(
+                    title = stringResource(R.string.typing_settings_vibration_strength),
+                    setting = vibrationDurationSetting,
+                    range = -1.0f .. 100.0f,
+                    hardRange = -1.0f .. 2000.0f,
+                    transform = { it.roundToInt() },
+                    indicator = {
+                        if (it == -1) {
+                            defaultVibrationLabel
+                        } else {
+                            "$it ms"
+                        }
+                    }
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(scheme.keyboardSurface)
+                        .border(1.dp, scheme.primary.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            AudioAndHapticFeedbackManager.getInstance()
+                                .performHapticAndAudioFeedback(Constants.CODE_SPACE, null)
+                        }
+                        .padding(vertical = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Tap here to feel keycap haptic pulse",
+                        style = Typography.Body.Medium,
+                        color = scheme.secondary
+                    )
+                }
+
+                Button(
+                    onClick = { showHapticsSheet.value = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = scheme.primary,
+                        contentColor = scheme.onPrimary
+                    )
+                ) {
+                    Text("Done", style = Typography.Body.Medium)
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
     }
 }

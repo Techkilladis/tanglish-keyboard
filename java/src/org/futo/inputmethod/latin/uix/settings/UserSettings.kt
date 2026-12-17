@@ -2,10 +2,21 @@ package org.futo.inputmethod.latin.uix.settings
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import org.futo.inputmethod.latin.uix.LocalKeyboardScheme
 import org.futo.inputmethod.latin.uix.LocalNavController
 import org.futo.inputmethod.latin.uix.SettingsKey
 
@@ -118,13 +129,28 @@ fun userSettingDecorationOnly(
 @Composable
 fun UserSettingsMenu.render(showBack: Boolean = true, showTitle: Boolean = true) {
     val navController = LocalNavController.current
+    val scheme = LocalKeyboardScheme.current
 
     if(showTitle) {
         ScreenTitle(stringResource(title), showBack = showBack, navController)
     }
-    settings.forEach {
-        if(it.visibilityCheck?.invoke() != false) {
-            it.component()
+    val visibleSettings = settings.filter { it.visibilityCheck?.invoke() != false }
+    if (visibleSettings.isNotEmpty()) {
+        val shape = RoundedCornerShape(16.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clip(shape)
+                .background(scheme.keyboardContainer)
+                .border(1.dp, scheme.outlineVariant, shape)
+        ) {
+            visibleSettings.forEachIndexed { index, setting ->
+                setting.component()
+                if (index < visibleSettings.lastIndex) {
+                    HorizontalDivider(thickness = 1.dp, color = scheme.outlineVariant)
+                }
+            }
         }
     }
 }
