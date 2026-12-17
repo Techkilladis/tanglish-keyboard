@@ -48,20 +48,19 @@ class TransliterationBackspacePolicyTest {
 
     @Test
     fun postSpaceBackspaceInTransliterationModeDeletesTamilCharsOneByOneWithoutRevertingToLatin() {
-        val canRevert = TransliterationBackspacePolicy.canRevertAutoReplacement(
-            isActive = true,
+        val canRevertAfterDeactivation = TransliterationBackspacePolicy.canRevertAutoReplacement(
+            isActive = false,
             commitType = LastComposedWord.COMMIT_TYPE_DECIDED_WORD,
-            isTransliterationCommit = true,
             backspaceUndoesAutocorrect = true,
             typedWord = "vanakkam",
             committedWord = "வணக்கம்"
         )
-        assertFalse("Transliteration commit must not revert to Latin on Backspace", canRevert)
+        assertFalse("Normal post-Space Backspace must not revert to Latin", canRevertAfterDeactivation)
 
         val action = TransliterationBackspacePolicy.resolveAction(
             isComposingWord = false,
             hasSelection = false,
-            canRevertAutoReplacement = canRevert
+            canRevertAutoReplacement = canRevertAfterDeactivation
         )
         assertEquals(TransliterationBackspacePolicy.BackspaceAction.DELETE_COMMITTED_CHAR, action)
 
@@ -81,10 +80,18 @@ class TransliterationBackspacePolicyTest {
 
     @Test
     fun instantBackspaceRevertTriggersOnlyImmediatelyAfterAutoReplacement() {
+        val transliterationSpaceRevert = TransliterationBackspacePolicy.canRevertAutoReplacement(
+            isActive = true,
+            commitType = LastComposedWord.COMMIT_TYPE_DECIDED_WORD,
+            backspaceUndoesAutocorrect = true,
+            typedWord = "vanakkam",
+            committedWord = "வணக்கம்"
+        )
+        assertTrue("Immediate Backspace after Space auto-replacement in Transliteration Mode must revert to Latin", transliterationSpaceRevert)
+
         val autoReplacedRevert = TransliterationBackspacePolicy.canRevertAutoReplacement(
             isActive = true,
             commitType = LastComposedWord.COMMIT_TYPE_DECIDED_WORD,
-            isTransliterationCommit = false,
             backspaceUndoesAutocorrect = true,
             typedWord = "teh",
             committedWord = "the"
@@ -104,7 +111,6 @@ class TransliterationBackspacePolicyTest {
             TransliterationBackspacePolicy.canRevertAutoReplacement(
                 isActive = true,
                 commitType = LastComposedWord.COMMIT_TYPE_MANUAL_PICK,
-                isTransliterationCommit = false,
                 backspaceUndoesAutocorrect = true,
                 typedWord = "vanakkam",
                 committedWord = "வணக்கம்"
@@ -115,7 +121,6 @@ class TransliterationBackspacePolicyTest {
             TransliterationBackspacePolicy.canRevertAutoReplacement(
                 isActive = true,
                 commitType = LastComposedWord.COMMIT_TYPE_DECIDED_WORD,
-                isTransliterationCommit = false,
                 backspaceUndoesAutocorrect = true,
                 typedWord = "machan",
                 committedWord = "machan"
@@ -126,7 +131,6 @@ class TransliterationBackspacePolicyTest {
             TransliterationBackspacePolicy.canRevertAutoReplacement(
                 isActive = false,
                 commitType = LastComposedWord.COMMIT_TYPE_DECIDED_WORD,
-                isTransliterationCommit = false,
                 backspaceUndoesAutocorrect = true,
                 typedWord = "teh",
                 committedWord = "the"
@@ -137,7 +141,6 @@ class TransliterationBackspacePolicyTest {
             TransliterationBackspacePolicy.canRevertAutoReplacement(
                 isActive = true,
                 commitType = LastComposedWord.COMMIT_TYPE_DECIDED_WORD,
-                isTransliterationCommit = false,
                 backspaceUndoesAutocorrect = false,
                 typedWord = "teh",
                 committedWord = "the"

@@ -129,9 +129,6 @@ class LearnedWordPromoter @JvmOverloads constructor(
     fun getPreferredCasing(word: String): String =
         learnedWords[word.lowercase(locale)] ?: word
 
-    fun applyPreferredCasing(candidates: List<String>): List<String> =
-        candidates.map { getPreferredCasing(it) }
-
     fun setLocale(newLocale: Locale) {
         locale = newLocale
     }

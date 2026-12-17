@@ -526,32 +526,31 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
         }
         val twoLetterMatches = SwipeLearnedWordHelper.decodeTwoLetterLearnedWords(
             points = gesturePoints,
-            layoutLetters = appliedLayoutInfo.letters,
-            layoutXs = appliedLayoutInfo.xs,
-            layoutYs = appliedLayoutInfo.ys,
+            layout = SwipeLearnedWordHelper.SwipeKeyLayout(
+                letters = appliedLayoutInfo.letters,
+                xs = appliedLayoutInfo.xs,
+                ys = appliedLayoutInfo.ys
+            ),
             learnedWords = learnedWordsProvider?.invoke().orEmpty()
         )
 
-        val list = ArrayList<SuggestedWords.SuggestedWordInfo>(results.size + twoLetterMatches.size)
-        val seenLower = HashSet<String>()
-        val twoLetterScore = ((results.firstOrNull()?.score ?: 0.0f) * 1000.0f + 10001.0f).toInt()
-        twoLetterMatches.forEach { word ->
-            if (seenLower.add(word.lowercase())) {
-                list.add(SuggestedWords.SuggestedWordInfo(
-                    word, "", twoLetterScore, SuggestedWords.SuggestedWordInfo.KIND_CORRECTION, this, 0, 0
-                ).apply {
-                    mOriginatesFromSwipeModel = true
-                })
-            }
+        val scoreByLower = HashMap<String, Int>(results.size)
+        for (res in results) {
+            scoreByLower.putIfAbsent(res.word.lowercase(), (res.score * 1000.0f + 10000.0f).toInt())
         }
-        results.forEach {
-            if (seenLower.add(it.word.lowercase())) {
-                list.add(SuggestedWords.SuggestedWordInfo(
-                    it.word, "", (it.score * 1000.0f + 10000.0f).toInt(), SuggestedWords.SuggestedWordInfo.KIND_CORRECTION, this, 0, 0
-                ).apply {
-                    mOriginatesFromSwipeModel = true
-                })
-            }
+        val fallbackTwoLetterScore = ((results.lastOrNull()?.score ?: 0.0f) * 1000.0f + 9999.0f).toInt()
+        val mergedWords = SwipeLearnedWordHelper.mergeSwipeCandidates(
+            decoderOutputs = results.map { it.word },
+            twoLetterMatches = twoLetterMatches
+        )
+        val list = ArrayList<SuggestedWords.SuggestedWordInfo>(mergedWords.size)
+        mergedWords.forEach { word ->
+            val score = scoreByLower[word.lowercase()] ?: fallbackTwoLetterScore
+            list.add(SuggestedWords.SuggestedWordInfo(
+                word, "", score, SuggestedWords.SuggestedWordInfo.KIND_CORRECTION, this, 0, 0
+            ).apply {
+                mOriginatesFromSwipeModel = true
+            })
         }
 
         return list

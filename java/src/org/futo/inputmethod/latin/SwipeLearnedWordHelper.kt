@@ -1,23 +1,27 @@
 package org.futo.inputmethod.latin
 
 /**
- * Decodes 2-letter Learned Words from Slide Typing gestures when the gesture spans
- * at least two distinct keys, and applies preferred casing to Slide Typing output.
+ * Decodes 2-letter Learned Words from Slide Typing gestures when the gesture stays on
+ * exactly two distinct keys, and merges them with neural decoder outputs.
  */
 object SwipeLearnedWordHelper {
     data class Point(val x: Float, val y: Float)
 
+    data class SwipeKeyLayout(
+        val letters: String,
+        val xs: List<Float>,
+        val ys: List<Float>
+    )
+
     fun decodeTwoLetterLearnedWords(
         points: List<Point>,
-        layoutLetters: String,
-        layoutXs: List<Float>,
-        layoutYs: List<Float>,
+        layout: SwipeKeyLayout,
         learnedWords: Collection<String>
     ): List<String> {
         if (points.size < 2 ||
-            layoutLetters.isEmpty() ||
-            layoutXs.size != layoutLetters.length ||
-            layoutYs.size != layoutLetters.length ||
+            layout.letters.isEmpty() ||
+            layout.xs.size != layout.letters.length ||
+            layout.ys.size != layout.letters.length ||
             learnedWords.isEmpty()
         ) {
             return emptyList()
@@ -28,7 +32,7 @@ object SwipeLearnedWordHelper {
         var endKey: Char? = null
 
         for (point in points) {
-            val key = nearestKey(point.x, point.y, layoutLetters, layoutXs, layoutYs)
+            val key = nearestKey(point.x, point.y, layout)
             distinctKeys.add(key)
             if (startKey == null) {
                 startKey = key
@@ -36,7 +40,7 @@ object SwipeLearnedWordHelper {
             endKey = key
         }
 
-        if (distinctKeys.size < 2 || startKey == null || endKey == null || startKey == endKey) {
+        if (distinctKeys.size != 2 || startKey == null || endKey == null || startKey == endKey) {
             return emptyList()
         }
 
@@ -55,17 +59,17 @@ object SwipeLearnedWordHelper {
     fun mergeSwipeCandidates(
         decoderOutputs: List<String>,
         twoLetterMatches: List<String>,
-        preferredCasing: (String) -> String
+        preferredCasing: (String) -> String = { it }
     ): List<String> {
-        val merged = ArrayList<String>(twoLetterMatches.size + decoderOutputs.size)
+        val merged = ArrayList<String>(decoderOutputs.size + twoLetterMatches.size)
         val seenLower = HashSet<String>()
-        for (word in twoLetterMatches) {
+        for (word in decoderOutputs) {
             val cased = preferredCasing(word)
             if (seenLower.add(cased.lowercase())) {
                 merged.add(cased)
             }
         }
-        for (word in decoderOutputs) {
+        for (word in twoLetterMatches) {
             val cased = preferredCasing(word)
             if (seenLower.add(cased.lowercase())) {
                 merged.add(cased)
@@ -77,21 +81,19 @@ object SwipeLearnedWordHelper {
     private fun nearestKey(
         px: Float,
         py: Float,
-        layoutLetters: String,
-        layoutXs: List<Float>,
-        layoutYs: List<Float>
+        layout: SwipeKeyLayout
     ): Char {
         var bestIdx = 0
         var bestDistSq = Float.MAX_VALUE
-        for (i in layoutLetters.indices) {
-            val dx = px - layoutXs[i]
-            val dy = py - layoutYs[i]
+        for (i in layout.letters.indices) {
+            val dx = px - layout.xs[i]
+            val dy = py - layout.ys[i]
             val distSq = dx * dx + dy * dy
             if (distSq < bestDistSq) {
                 bestDistSq = distSq
                 bestIdx = i
             }
         }
-        return layoutLetters[bestIdx].lowercaseChar()
+        return layout.letters[bestIdx].lowercaseChar()
     }
 }

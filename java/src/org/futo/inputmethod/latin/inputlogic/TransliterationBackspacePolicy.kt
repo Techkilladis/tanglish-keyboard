@@ -17,13 +17,11 @@ object TransliterationBackspacePolicy {
     fun canRevertAutoReplacement(
         isActive: Boolean,
         commitType: Int,
-        isTransliterationCommit: Boolean,
         backspaceUndoesAutocorrect: Boolean,
         typedWord: String?,
         committedWord: String?
     ): Boolean = isActive &&
         commitType == LastComposedWord.COMMIT_TYPE_DECIDED_WORD &&
-        !isTransliterationCommit &&
         backspaceUndoesAutocorrect &&
         ConservativeAutocorrectPolicy.canRevertAutoCorrection(typedWord, committedWord)
 

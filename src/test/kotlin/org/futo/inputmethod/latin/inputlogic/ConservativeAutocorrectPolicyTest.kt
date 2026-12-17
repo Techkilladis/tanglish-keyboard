@@ -104,7 +104,6 @@ class ConservativeAutocorrectPolicyTest {
         )
         assertEquals("the", committed)
         assertTrue(ConservativeAutocorrectPolicy.canRevertAutoCorrection("teh", committed))
-        assertEquals("teh", ConservativeAutocorrectPolicy.revertTargetOrNull("teh", committed))
     }
 
     @Test
@@ -116,7 +115,6 @@ class ConservativeAutocorrectPolicyTest {
         )
         assertEquals("vanakkam", committed)
         assertFalse(ConservativeAutocorrectPolicy.canRevertAutoCorrection("vanakkam", committed))
-        assertNull(ConservativeAutocorrectPolicy.revertTargetOrNull("vanakkam", committed))
     }
 
     @Test

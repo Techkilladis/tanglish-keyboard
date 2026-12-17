@@ -90,10 +90,6 @@ class LearnedWordPromoterTest {
         assertEquals("SQL", promoter.getPreferredCasing("sql"))
         assertEquals("BRB", promoter.getPreferredCasing("Brb"))
         assertEquals("iOS", promoter.getPreferredCasing("ios"))
-        assertEquals(
-            listOf("API", "SQL", "BRB", "iOS"),
-            promoter.applyPreferredCasing(listOf("api", "sql", "brb", "ios"))
-        )
     }
 
     @Test

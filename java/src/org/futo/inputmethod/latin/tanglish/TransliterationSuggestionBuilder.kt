@@ -206,6 +206,10 @@ class TransliterationSuggestionBuilder(
             }
         }
 
+        val hasTamilCandidate = stripResult.candidates.any { !it.isLiteralFallback }
+        val willAutoCorrect = !isBatchMode &&
+            hasTamilCandidate &&
+            updatedList.size > SuggestedWords.INDEX_OF_AUTO_CORRECTION
         val resultTypedWordInfo = if (isBatchMode) {
             updatedList.firstOrNull() ?: typedWordInfo
         } else {
@@ -217,7 +221,7 @@ class TransliterationSuggestionBuilder(
             suggestedWords.mRawSuggestions,
             resultTypedWordInfo,
             suggestedWords.mTypedWordValid,
-            false,
+            willAutoCorrect,
             suggestedWords.mIsObsoleteSuggestions,
             suggestedWords.mInputStyle,
             suggestedWords.mSequenceNumber

@@ -102,7 +102,6 @@ public final class LastComposedWord {
         return TransliterationBackspacePolicy.canRevertAutoReplacement(
                 mActive,
                 mCommitType,
-                mIsTransliterationCommit,
                 true,
                 mTypedWord,
                 mCommittedWord != null ? mCommittedWord.toString() : null);

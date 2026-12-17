@@ -59,8 +59,4 @@ object ConservativeAutocorrectPolicy {
     @JvmStatic
     fun canRevertAutoCorrection(typedWord: String?, committedWord: String?): Boolean =
         !committedWord.isNullOrEmpty() && typedWord != null && typedWord != committedWord
-
-    @JvmStatic
-    fun revertTargetOrNull(typedWord: String?, committedWord: String?): String? =
-        if (canRevertAutoCorrection(typedWord, committedWord)) typedWord else null
 }

@@ -29,6 +29,12 @@ class WordPairContextTracker(
         val prevKey = prev.lowercase(locale)
         val currKey = curr.lowercase(locale)
 
+        val nextMap = getOrPutNextMap(prevKey, currKey)
+        nextMap[currKey] = (nextMap[currKey] ?: 0) + 1
+        return true
+    }
+
+    private fun getOrPutNextMap(prevKey: String, nextKey: String): LinkedHashMap<String, Int> {
         val nextMap = pairs.getOrPut(prevKey) {
             if (pairs.size >= maxPrevWords) {
                 val oldestPrev = pairs.entries.iterator().next().key
@@ -36,13 +42,11 @@ class WordPairContextTracker(
             }
             LinkedHashMap()
         }
-
-        if (!nextMap.containsKey(currKey) && nextMap.size >= maxNextWordsPerPrev) {
+        if (!nextMap.containsKey(nextKey) && nextMap.size >= maxNextWordsPerPrev) {
             val oldestNext = nextMap.entries.iterator().next().key
             nextMap.remove(oldestNext)
         }
-        nextMap[currKey] = (nextMap[currKey] ?: 0) + 1
-        return true
+        return nextMap
     }
 
     fun getFrequency(previousWord: String?, nextWord: String): Int {
@@ -76,9 +80,9 @@ class WordPairContextTracker(
         return (baseScore.toLong() + boost).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
-    fun scoreForNextWordPrediction(frequency: Int): Int {
+    fun scoreForNextWordCandidate(frequency: Int): Int {
         if (frequency <= 0) return 0
-        return BASE_NEXT_WORD_PREDICTION_SCORE +
+        return BASE_NEXT_WORD_CANDIDATE_SCORE +
             minOf(frequency, MAX_BOOST_OCCURRENCES) * TAP_BOOST_PER_OCCURRENCE
     }
 
@@ -131,17 +135,7 @@ class WordPairContextTracker(
 
             val prevKey = prev.lowercase(locale)
             val nextKey = next.lowercase(locale)
-            val nextMap = pairs.getOrPut(prevKey) {
-                if (pairs.size >= maxPrevWords) {
-                    val oldestPrev = pairs.entries.iterator().next().key
-                    pairs.remove(oldestPrev)
-                }
-                LinkedHashMap()
-            }
-            if (!nextMap.containsKey(nextKey) && nextMap.size >= maxNextWordsPerPrev) {
-                val oldestNext = nextMap.entries.iterator().next().key
-                nextMap.remove(oldestNext)
-            }
+            val nextMap = getOrPutNextMap(prevKey, nextKey)
             nextMap[nextKey] = if (replaceExisting) {
                 entry.frequency
             } else {
@@ -156,6 +150,6 @@ class WordPairContextTracker(
         private const val TAP_BOOST_PER_OCCURRENCE = 150
         private const val SLIDE_BOOST_PER_OCCURRENCE = 250
         private const val MAX_BOOST_OCCURRENCES = 20
-        private const val BASE_NEXT_WORD_PREDICTION_SCORE = 100
+        private const val BASE_NEXT_WORD_CANDIDATE_SCORE = 100
     }
 }

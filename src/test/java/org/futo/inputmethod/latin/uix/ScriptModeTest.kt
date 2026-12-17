@@ -18,28 +18,4 @@ class ScriptModeTest {
         assertEquals(ScriptMode.TRANSLITERATION, restored)
         assertEquals(ScriptMode.ROMANIZED, restored.toggle())
     }
-
-    @Test
-    fun controllerPersistsAcrossSessionsAndPreservesQwertyLayout() {
-        var persistedValue: String? = null
-        val firstSession = ScriptModeController(
-            readStoredValue = { persistedValue },
-            writeStoredValue = { persistedValue = it }
-        )
-
-        assertEquals(ScriptMode.ROMANIZED, firstSession.currentMode)
-        assertEquals("qwerty", firstSession.resolveLayoutSetName("qwerty"))
-
-        val afterToggle = firstSession.toggle()
-        assertEquals(ScriptMode.TRANSLITERATION, afterToggle)
-        assertEquals("transliteration", persistedValue)
-        assertEquals("qwerty", firstSession.resolveLayoutSetName("qwerty"))
-
-        val nextSession = ScriptModeController(
-            readStoredValue = { persistedValue },
-            writeStoredValue = { persistedValue = it }
-        )
-        assertEquals(ScriptMode.TRANSLITERATION, nextSession.currentMode)
-        assertEquals("qwerty", nextSession.resolveLayoutSetName("qwerty"))
-    }
 }

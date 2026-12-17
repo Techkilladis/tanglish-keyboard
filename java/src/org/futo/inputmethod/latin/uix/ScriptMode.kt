@@ -21,22 +21,3 @@ enum class ScriptMode(
             entries.firstOrNull { it.storageValue == value } ?: ROMANIZED
     }
 }
-
-/**
- * Manages persistent [ScriptMode] state without altering the QWERTY key layout.
- */
-class ScriptModeController(
-    private val readStoredValue: () -> String?,
-    private val writeStoredValue: (String) -> Unit
-) {
-    var currentMode: ScriptMode = ScriptMode.fromStorageValue(readStoredValue())
-        private set
-
-    fun toggle(): ScriptMode {
-        currentMode = currentMode.toggle()
-        writeStoredValue(currentMode.storageValue)
-        return currentMode
-    }
-
-    fun resolveLayoutSetName(baseLayoutSetName: String): String = baseLayoutSetName
-}

@@ -186,4 +186,42 @@ class TransliterationSuggestionBuilderTest {
         assertTrue(result.mSuggestedWordInfoList.any { it.mWord == "hello" && it.kind != SuggestedWordInfo.KIND_TYPED })
         assertTrue(result.getWord(0).any { it in '\u0B80'..'\u0BFF' })
     }
+
+    @Test
+    fun tapTypingInTransliterationModeSetsTopTamilCandidateForSpaceCommitAndKeepsLiteralFallback() {
+        val engine = TamilTransliterationEngine()
+        val builder = TransliterationSuggestionBuilder(engine)
+
+        val typedInfo = SuggestedWordInfo(
+            "vanakkam",
+            "",
+            1,
+            SuggestedWordInfo.KIND_TYPED,
+            Dictionary.DICTIONARY_USER_TYPED,
+            SuggestedWordInfo.NOT_AN_INDEX,
+            SuggestedWordInfo.NOT_A_CONFIDENCE
+        )
+        val tapSuggestedWords = SuggestedWords(
+            arrayListOf(typedInfo),
+            null,
+            typedInfo,
+            false,
+            false,
+            false,
+            SuggestedWords.INPUT_STYLE_TYPING,
+            1
+        )
+
+        val result = builder.applyToSuggestedWords(
+            suggestedWords = tapSuggestedWords,
+            scriptMode = ScriptMode.TRANSLITERATION,
+            previousWord = null
+        )
+
+        assertTrue("Space commit should auto-replace with top Tamil candidate", result.mWillAutoCorrect)
+        assertEquals("வணக்கம்", result.autoCorrectCandidate?.mWord)
+        assertEquals("vanakkam", result.mTypedWordInfo?.mWord)
+        assertEquals("vanakkam", result.getWord(0))
+        assertEquals(SuggestedWordInfo.KIND_TYPED, result.getInfo(0).kind)
+    }
 }

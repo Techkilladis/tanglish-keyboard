@@ -48,6 +48,7 @@ import org.futo.inputmethod.latin.utils.ExecutorUtils;
 import org.futo.inputmethod.latin.utils.SuggestionResults;
 
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -99,6 +100,12 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
                     new TamilTransliterator(),
                     TamilFrequencyIndex.INSTANCE,
                     mWordPairContextTracker);
+    public static final String PERSONALIZATION_STATE_FILENAME = "tanglish_personalization_state.json";
+    private static WeakReference<DictionaryFacilitatorImpl> sActiveInstance = new WeakReference<>(null);
+    @Nullable
+    private File mPersonalizationStateFile = null;
+    private boolean mPersonalizationLoaded = false;
+    private boolean mIsPersonalizationLearningAllowed = true;
     private volatile CountDownLatch mLatchForWaitingLoadingMainDictionaries = new CountDownLatch(0);
     // To synchronize assigning mDictionaryGroup to ensure closing dictionaries.
     private final Object mLock = new Object();
@@ -384,6 +391,41 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         return null;
     }
 
+    @Nullable
+    public static DictionaryFacilitatorImpl getActiveInstance() {
+        return sActiveInstance.get();
+    }
+
+    private void loadPersonalizationStateIfNeeded(@Nonnull final Context context) {
+        if (mPersonalizationStateFile == null) {
+            mPersonalizationStateFile = new File(context.getFilesDir(), PERSONALIZATION_STATE_FILENAME);
+        }
+        if (mPersonalizationLoaded) return;
+        mPersonalizationLoaded = true;
+        if (!mPersonalizationStateFile.exists()) return;
+        try {
+            PersonalizationBackup.INSTANCE.importFromFile(
+                    mPersonalizationStateFile,
+                    mLearnedWordPromoter,
+                    mWordPairContextTracker,
+                    false);
+        } catch (final Exception e) {
+            Log.w(TAG, "Failed to load personalization state", e);
+        }
+    }
+
+    private void savePersonalizationState() {
+        if (mPersonalizationStateFile == null || !mIsPersonalizationLearningAllowed) return;
+        try {
+            PersonalizationBackup.INSTANCE.exportToFile(
+                    mPersonalizationStateFile,
+                    mLearnedWordPromoter,
+                    mWordPairContextTracker);
+        } catch (final Exception e) {
+            Log.w(TAG, "Failed to save personalization state", e);
+        }
+    }
+
     @Override
     public void resetDictionaries(
             final Context context,
@@ -395,6 +437,11 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             final String dictNamePrefix,
             @Nullable final DictionaryInitializationListener listener) {
 
+        sActiveInstance = new WeakReference<>(this);
+        mIsPersonalizationLearningAllowed = usePersonalizedDicts;
+        if (usePersonalizedDicts) {
+            loadPersonalizationStateIfNeeded(context);
+        }
         mPrevKeyboard = null;
         if(DictionaryFacilitatorImpl.swipeDecoderDictionary == null) {
             DictionaryFacilitatorImpl.swipeDecoderDictionary = new SwipeDecoderDictionary(context, Locale.ENGLISH);
@@ -588,6 +635,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
     }
 
     public void closeDictionaries() {
+        savePersonalizationState();
         final List<DictionaryGroup> dictionaryGroupsToClose;
         synchronized (mLock) {
             dictionaryGroupsToClose = mDictionaryGroups;
@@ -733,6 +781,8 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         if(mostConfidentDictionary.mConfidence == 0 && mDictionaryGroups.size() > 1) return;
         mLearnedWordPromoter.setLocale(mostConfidentDictionary.mLocale);
         mWordPairContextTracker.setLocale(mostConfidentDictionary.mLocale);
+        mIsPersonalizationLearningAllowed = isLearningAllowed;
+        boolean shouldSavePersonalization = false;
         for (int i = 0; i < words.length; i++) {
             final String currentWord = words[i];
             final boolean wasCurrentWordAutoCapitalized = i == 0 && wasAutoCapitalized;
@@ -740,9 +790,11 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             mWordPairContextTracker.recordWordPair(prevWord, currentWord, isLearningAllowed);
             mTamilTransliterationEngine.recordCommittedWord(currentWord, isLearningAllowed);
             final LearnedWordPromoter.PromotionResult result = mLearnedWordPromoter.recordCommittedWord(
-                    currentWord, wasCurrentWordAutoCapitalized, isExplicitCandidateTap, true);
+                    currentWord, wasCurrentWordAutoCapitalized, isExplicitCandidateTap, isLearningAllowed);
             if (result == LearnedWordPromoter.PromotionResult.PROMOTED
                     || result == LearnedWordPromoter.PromotionResult.ALREADY_IN_LEXICON) {
+                shouldSavePersonalization = shouldSavePersonalization
+                        || result == LearnedWordPromoter.PromotionResult.PROMOTED;
                 final String wordToPersist = wasCurrentWordAutoCapitalized
                         ? currentWord.toLowerCase(mostConfidentDictionary.mLocale)
                         : mLearnedWordPromoter.getPreferredCasing(currentWord);
@@ -753,6 +805,9 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             }
             ngramContextForCurrentWord =
                     ngramContextForCurrentWord.getNextNgramContext(new WordInfo(currentWord));
+        }
+        if (shouldSavePersonalization) {
+            savePersonalizationState();
         }
     }
 
@@ -855,6 +910,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             mTamilTransliterationEngine.unlearnWord(word);
             removeWord(Dictionary.TYPE_USER_HISTORY, word);
             invalidateSwipeTries();
+            savePersonalizationState();
         }
 
         // Update the spelling cache after unlearning. Words that are removed from user history
@@ -1007,6 +1063,18 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         return prevStr.isEmpty() ? null : prevStr;
     }
 
+    private SuggestedWordInfo rebuildSuggestionWithWord(final SuggestedWordInfo info,
+            final String word, final int score) {
+        final SuggestedWordInfo updated = new SuggestedWordInfo(
+                word, info.mPrevWordsContext, score, info.mKindAndFlags,
+                info.mSourceDict, info.mIndexOfTouchPointOfSecondWord,
+                info.mAutoCommitFirstWordConfidence, info.mCandidateIndex,
+                info.mCandidateDescription);
+        updated.mOriginatesFromTransformerLM = info.mOriginatesFromTransformerLM;
+        updated.mOriginatesFromSwipeModel = info.mOriginatesFromSwipeModel;
+        return updated;
+    }
+
     private void applyWordPairContextRanking(@Nullable final String prevWord,
             final ArrayList<SuggestedWordInfo> suggestions, final boolean isBatchMode) {
         if (prevWord == null || suggestions.isEmpty()) return;
@@ -1016,14 +1084,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             final int boostedScore = mWordPairContextTracker.scoreWithContext(
                     prevWord, info.mWord, info.mScore, isBatchMode);
             if (boostedScore != info.mScore) {
-                final SuggestedWordInfo updated = new SuggestedWordInfo(
-                        info.mWord, info.mPrevWordsContext, boostedScore, info.mKindAndFlags,
-                        info.mSourceDict, info.mIndexOfTouchPointOfSecondWord,
-                        info.mAutoCommitFirstWordConfidence, info.mCandidateIndex,
-                        info.mCandidateDescription);
-                updated.mOriginatesFromTransformerLM = info.mOriginatesFromTransformerLM;
-                updated.mOriginatesFromSwipeModel = info.mOriginatesFromSwipeModel;
-                suggestions.set(i, updated);
+                suggestions.set(i, rebuildSuggestionWithWord(info, info.mWord, boostedScore));
                 anyBoosted = true;
             }
         }
@@ -1045,7 +1106,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
         for (final WordPairContextTracker.NextWordCandidate candidate : nextWords) {
             if (existingLower.contains(candidate.getWord())) continue;
             final String wordWithCasing = mLearnedWordPromoter.getPreferredCasing(candidate.getWord());
-            final int score = mWordPairContextTracker.scoreForNextWordPrediction(candidate.getFrequency());
+            final int score = mWordPairContextTracker.scoreForNextWordCandidate(candidate.getFrequency());
             final SuggestedWordInfo info = new SuggestedWordInfo(
                     wordWithCasing, prevWord, score, SuggestedWordInfo.KIND_PREDICTION,
                     null /* sourceDict */, SuggestedWordInfo.NOT_AN_INDEX,
@@ -1063,14 +1124,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             final SuggestedWordInfo info = suggestions.get(i);
             final String preferred = mLearnedWordPromoter.getPreferredCasing(info.mWord);
             if (!preferred.equals(info.mWord)) {
-                final SuggestedWordInfo updated = new SuggestedWordInfo(
-                        preferred, info.mPrevWordsContext, info.mScore, info.mKindAndFlags,
-                        info.mSourceDict, info.mIndexOfTouchPointOfSecondWord,
-                        info.mAutoCommitFirstWordConfidence, info.mCandidateIndex,
-                        info.mCandidateDescription);
-                updated.mOriginatesFromTransformerLM = info.mOriginatesFromTransformerLM;
-                updated.mOriginatesFromSwipeModel = info.mOriginatesFromSwipeModel;
-                suggestions.set(i, updated);
+                suggestions.set(i, rebuildSuggestionWithWord(info, preferred, info.mScore));
             }
         }
     }
@@ -1208,6 +1262,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
 
     @Override
     public void flushUserHistoryDictionaries() {
+        savePersonalizationState();
         for(DictionaryGroup dictionaryGroup : mDictionaryGroups) {
             final ExpandableBinaryDictionary dictionary =
                     dictionaryGroup.getSubDict(Dictionary.TYPE_USER_HISTORY);
@@ -1341,6 +1396,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
                 PersonalizationBackup.INSTANCE.importFromJson(
                         json, mLearnedWordPromoter, mWordPairContextTracker, replaceExisting);
         persistRestoredWordsToUserHistory(result.getRestoredWords());
+        savePersonalizationState();
         return result;
     }
 
@@ -1352,6 +1408,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
                 PersonalizationBackup.INSTANCE.importFromFile(
                         file, mLearnedWordPromoter, mWordPairContextTracker, replaceExisting);
         persistRestoredWordsToUserHistory(result.getRestoredWords());
+        savePersonalizationState();
         return result;
     }
 
