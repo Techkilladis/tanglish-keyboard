@@ -181,6 +181,30 @@ tasks.register('updateContributors') {
 
 preBuild.dependsOn updateLocales
 
+// The futo-swipe models are stored in Git LFS. A checkout without `git lfs pull` in the submodule
+// leaves ~130 byte pointer files in place of the .pte models, which ExecuTorch rejects at runtime
+// (err=0x23 InvalidProgram) and breaks swipe typing. Release builds must never ship those.
+tasks.register('verifySwipeModelAssets') {
+    def modelFiles = fileTree('java/assets/futo-swipe') { include '**/*.pte' }
+    inputs.files modelFiles
+
+    doLast {
+        def pointers = modelFiles.files.findAll { f ->
+            f.length() < 1024 && f.text.startsWith('version https://git-lfs.github.com/spec/')
+        }
+        if (modelFiles.isEmpty() || !pointers.isEmpty()) {
+            def message = "futo-swipe models are missing or are Git LFS pointers: " +
+                    pointers.collect { it.path }.join(', ') +
+                    "\nRun `git submodule foreach --recursive git lfs pull` and rebuild."
+            def isRelease = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
+            if (isRelease) throw new GradleException(message)
+            logger.warn("WARNING: " + message)
+        }
+    }
+}
+
+preBuild.dependsOn verifySwipeModelAssets
+
 android {
     namespace 'org.futo.inputmethod.latin'
 
