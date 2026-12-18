@@ -25,7 +25,7 @@ suspend fun checkForUpdate(): UpdateResult? {
     }
 }
 
-const val AUTO_CHECK_INTERVAL_MS = 1000L * 60L * 60L * 24L
+const val AUTO_CHECK_INTERVAL_MS = 1000L * 60L * 5L
 const val UPDATE_PROMPT_SNOOZE_MS = 1000L * 60L * 60L * 24L
 
 suspend fun checkForUpdateAndSaveToPreferences(context: Context): Boolean {
