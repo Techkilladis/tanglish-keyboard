@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.provider.UserDictionary
+import org.futo.inputmethod.latin.DictionaryFacilitatorImpl
 import org.futo.inputmethod.latin.localeFromString
 
 class UserDictionaryIO(val context: Context) {
@@ -58,6 +59,7 @@ class UserDictionaryIO(val context: Context) {
                 it.locale?.let { localeFromString(it) }
             )
         }
+        DictionaryFacilitatorImpl.onPersonalDictionaryChanged()
     }
 
     fun remove(words: List<PersonalWord>) {
@@ -73,5 +75,6 @@ class UserDictionaryIO(val context: Context) {
                 contentResolver.delete(uri, where, args)
             }
         }
+        DictionaryFacilitatorImpl.onPersonalDictionaryChanged()
     }
 }
