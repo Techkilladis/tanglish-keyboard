@@ -56,6 +56,8 @@ import org.futo.inputmethod.latin.Subtypes
 import org.futo.inputmethod.latin.SubtypesSetting
 import org.futo.inputmethod.latin.uix.FileKind
 import org.futo.inputmethod.latin.uix.ResourceHelper
+import org.futo.inputmethod.latin.uix.SCRIPT_MODE_SETTING
+import org.futo.inputmethod.latin.uix.ScriptMode
 import org.futo.inputmethod.latin.uix.getSetting
 import org.futo.inputmethod.latin.uix.icon
 import org.futo.inputmethod.latin.uix.kindTitle
@@ -63,7 +65,9 @@ import org.futo.inputmethod.latin.uix.namePreferenceKeyFor
 import org.futo.inputmethod.latin.uix.settings.NavigationItemStyle
 import org.futo.inputmethod.latin.uix.settings.Route
 import org.futo.inputmethod.latin.uix.settings.ScreenTitle
+import org.futo.inputmethod.latin.uix.settings.SettingToggleRaw
 import org.futo.inputmethod.latin.uix.settings.Tip
+import org.futo.inputmethod.latin.uix.settings.UserSetting
 import org.futo.inputmethod.latin.uix.settings.UserSettingsMenu
 import org.futo.inputmethod.latin.uix.settings.pages.modelmanager.openModelImporter
 import org.futo.inputmethod.latin.uix.settings.useDataStore
@@ -511,6 +515,21 @@ val LanguageSettingsTop = listOf(
         title = R.string.language_settings_add_language_button,
         style = NavigationItemStyle.Misc,
         navigateTo = "addLanguage",
+    ),
+    UserSetting(
+        name = R.string.language_settings_tamil_transliteration_title,
+        subtitle = R.string.language_settings_tamil_transliteration_subtitle,
+        component = {
+            val (storedMode, setStoredMode) = useDataStore(SCRIPT_MODE_SETTING)
+            SettingToggleRaw(
+                title = stringResource(R.string.language_settings_tamil_transliteration_title),
+                subtitle = stringResource(R.string.language_settings_tamil_transliteration_subtitle),
+                enabled = ScriptMode.isTransliterationEnabled(storedMode),
+                setValue = { enabled ->
+                    setStoredMode(ScriptMode.storageValueForTransliteration(enabled))
+                }
+            )
+        }
     )
 )
 val LanguageSettingsBottom = listOf(

@@ -320,6 +320,8 @@
 
     <string name="language_settings_manage_languages_title">Manage languages and layouts</string>
     <string name="language_settings_manage_languages_subtitle">View languages you’ve enabled, remove languages, change or add additional layouts, or toggle multilingual typing</string>
+    <string name="language_settings_tamil_transliteration_title">Tamil Transliteration</string>
+    <string name="language_settings_tamil_transliteration_subtitle">Transliterate Tanglish input into Tamil script when enabled, or keep Romanized Latin letters when off</string>
 
     <string name="language_settings_resource_imported_indicator">(Imported)</string>
     <string name="language_settings_resource_unsupported_indicator">(Unsupported)</string>
