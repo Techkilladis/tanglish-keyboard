@@ -331,6 +331,11 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
 
     var decoder: SwipeDecoder? = null
 
+    // Set when the encoder model can't be loaded (e.g. a corrupt or missing .pte asset). The
+    // neural decoder is then skipped for the rest of the process and gestures fall back to the
+    // legacy dictionary-based path instead of crashing the keyboard on every swipe.
+    private var decoderInitFailed = false
+
     object BeamValues {
         const val shortBeam = 32
         const val midBeam = 64
@@ -338,24 +343,31 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
         const val highestBeam = 300
     }
 
-    private fun getOrInitDecoder(): SwipeDecoder = decoder ?: run {
-        val swipeModelPath = getFilePath(context, SWIPE_MODEL)
+    private fun getOrInitDecoder(): SwipeDecoder? = decoder ?: run {
+        if(decoderInitFailed) return null
 
         val decoder = try {
-            SwipeDecoder(
-                encoderPath = swipeModelPath,
-                beamWidth = BeamValues.highestBeam,
-                useExpansion = false, // ITrie contains expanded entries already
-                scoringPath = getFilePath(context, SCORING_ASSET)
-            )
-        } catch (e: IllegalArgumentException) {
-            Log.w("SwipeDecoderDictionary", "Scoring file rejected, retrying with embedded scoring", e)
-            SwipeDecoder(
-                encoderPath = swipeModelPath,
-                beamWidth = BeamValues.highestBeam,
-                useExpansion = false,
-                scoringPath = null
-            )
+            val swipeModelPath = getFilePath(context, SWIPE_MODEL)
+            try {
+                SwipeDecoder(
+                    encoderPath = swipeModelPath,
+                    beamWidth = BeamValues.highestBeam,
+                    useExpansion = false, // ITrie contains expanded entries already
+                    scoringPath = getFilePath(context, SCORING_ASSET)
+                )
+            } catch (e: IllegalArgumentException) {
+                Log.w("SwipeDecoderDictionary", "Scoring file rejected, retrying with embedded scoring", e)
+                SwipeDecoder(
+                    encoderPath = swipeModelPath,
+                    beamWidth = BeamValues.highestBeam,
+                    useExpansion = false,
+                    scoringPath = null
+                )
+            }
+        } catch (e: Exception) {
+            Log.e("SwipeDecoderDictionary", "Swipe model failed to load, falling back to legacy swipe", e)
+            decoderInitFailed = true
+            return null
         }
 
         this.decoder = decoder
@@ -374,7 +386,7 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
     ): ArrayList<SuggestedWords.SuggestedWordInfo>? {
         if(true) return null
 
-        val decoder = getOrInitDecoder()
+        val decoder = getOrInitDecoder() ?: return null
         val wordsContext = ngramContext?.fullContext?.split(' ')?.takeLast(10) ?: emptyList()
         decoder.setContext(wordsContext)
 
@@ -468,7 +480,7 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
             ?.takeLast(10)
             ?: emptyList()
 
-        val decoder = getOrInitDecoder()
+        val decoder = getOrInitDecoder() ?: return null
         decoder.setContext(wordsContext)
         appliedTrieWeights = trieWeights
 
@@ -580,15 +592,30 @@ class SwipeDecoderDictionary(val context: Context, val locale: Locale) : Diction
         decoder?.let { d ->
             pendingLayoutInfo?.let { pend ->
                 //Log.d("SwipeDecoderDictionary", "Applying layout info: $pend")
-                d.setMode(
-                    letters=pend.layout.letters,
-                    cx=pend.layout.xs.toFloatArray(),
-                    cy=pend.layout.ys.toFloatArray(),
-                    tries=pend.tries.toLongArray(),
-                    decoderPath=getFilePath(context, pend.layout.decoder),
-                    lmModelPath=getFilePath(context, pend.layout.lm),
-                    lmVocabPath=getFilePath(context, vocabFor(pend.layout.lm))
-                )
+                try {
+                    d.setMode(
+                        letters=pend.layout.letters,
+                        cx=pend.layout.xs.toFloatArray(),
+                        cy=pend.layout.ys.toFloatArray(),
+                        tries=pend.tries.toLongArray(),
+                        decoderPath=getFilePath(context, pend.layout.decoder),
+                        lmModelPath=getFilePath(context, pend.layout.lm),
+                        lmVocabPath=getFilePath(context, vocabFor(pend.layout.lm))
+                    )
+                } catch (e: Exception) {
+                    // The special decoder and context LM are optional; keep swiping with the
+                    // encoder alone if either of their models can't be loaded.
+                    Log.e("SwipeDecoderDictionary", "Failed to load swipe decoder/LM, using encoder only", e)
+                    d.setMode(
+                        letters=pend.layout.letters,
+                        cx=pend.layout.xs.toFloatArray(),
+                        cy=pend.layout.ys.toFloatArray(),
+                        tries=pend.tries.toLongArray(),
+                        decoderPath="",
+                        lmModelPath="",
+                        lmVocabPath=""
+                    )
+                }
                 appliedScoring.value = d.scoring
                 appliedLayoutInfo = pend.layout
                 appliedTries = pend.tries.toLongArray()
