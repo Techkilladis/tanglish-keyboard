@@ -112,6 +112,8 @@ public class UserBinaryDictionary extends ExpandableBinaryDictionary {
             @Override
             public void onChange(final boolean self, final Uri uri) {
                 setNeedsToRecreate();
+                DictionaryFacilitatorImpl.onPersonalDictionaryChanged();
+                reloadDictionaryIfRequired();
             }
         };
         cres.registerContentObserver(Words.CONTENT_URI, true, mObserver);
