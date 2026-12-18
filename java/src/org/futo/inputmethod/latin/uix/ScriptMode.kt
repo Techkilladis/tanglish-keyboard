@@ -19,5 +19,11 @@ enum class ScriptMode(
     companion object {
         fun fromStorageValue(value: String?): ScriptMode =
             entries.firstOrNull { it.storageValue == value } ?: ROMANIZED
+
+        fun isTransliterationEnabled(value: String?): Boolean =
+            fromStorageValue(value) == TRANSLITERATION
+
+        fun storageValueForTransliteration(enabled: Boolean): String =
+            if (enabled) TRANSLITERATION.storageValue else ROMANIZED.storageValue
     }
 }

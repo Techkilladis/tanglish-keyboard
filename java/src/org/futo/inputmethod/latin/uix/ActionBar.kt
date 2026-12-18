@@ -717,78 +717,6 @@ fun ActionItems(onSelect: (Action) -> Unit, onLongSelect: (Action) -> Unit) {
 
 
 @Composable
-fun RowScope.ScriptModeTogglePill(
-    keyboardManagerForAction: KeyboardManagerForAction? = null
-) {
-    val view = LocalView.current
-    val (storedMode, setStoredMode) = if (!LocalInspectionMode.current) {
-        useDataStore(SCRIPT_MODE_SETTING)
-    } else {
-        remember { mutableStateOf(ScriptMode.ROMANIZED.storageValue) }.let { state ->
-            org.futo.inputmethod.latin.uix.settings.DataStoreItem(state.value) { state.value = it }
-        }
-    }
-
-    val currentMode = ScriptMode.fromStorageValue(storedMode)
-    val isTranslit = currentMode == ScriptMode.TRANSLITERATION
-    val scheme = LocalKeyboardScheme.current
-    val bgCol by animateColorAsState(
-        targetValue = if (isTranslit) scheme.primary else scheme.keyboardContainer,
-        animationSpec = tween(150),
-        label = "scriptPillBg"
-    )
-    val borderCol by animateColorAsState(
-        targetValue = if (isTranslit) scheme.primary else scheme.outlineVariant,
-        animationSpec = tween(150),
-        label = "scriptPillBorder"
-    )
-    val activeCol = if (isTranslit) scheme.onPrimary else scheme.secondary
-    val inactiveCol = if (isTranslit) scheme.onPrimary.copy(alpha = 0.65f) else scheme.onKeyboardContainer.copy(alpha = 0.50f)
-
-    Row(
-        modifier = Modifier
-            .align(CenterVertically)
-            .padding(end = 4.dp)
-            .height(32.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(bgCol)
-            .border(1.dp, borderCol, RoundedCornerShape(16.dp))
-            .semantics {
-                testTag = "ScriptModeTogglePill"
-                contentDescription = "Script Mode: ${currentMode.pillLabel}"
-            }
-            .clickable(role = Role.Button) {
-                setStoredMode(currentMode.toggle().storageValue)
-                keyboardManagerForAction?.performHapticAndAudioFeedback(
-                    Constants.CODE_TAB,
-                    view
-                )
-            }
-            .padding(horizontal = 10.dp),
-        verticalAlignment = CenterVertically
-    ) {
-        Text(
-            text = ScriptMode.ROMANIZED.pillLabel,
-            style = Typography.Small.copy(
-                color = if (currentMode == ScriptMode.ROMANIZED) activeCol else inactiveCol,
-                fontWeight = if (currentMode == ScriptMode.ROMANIZED) FontWeight.Bold else FontWeight.Normal
-            )
-        )
-        Text(
-            text = " / ",
-            style = Typography.Small.copy(color = inactiveCol)
-        )
-        Text(
-            text = ScriptMode.TRANSLITERATION.pillLabel,
-            style = Typography.Small.copy(
-                color = if (currentMode == ScriptMode.TRANSLITERATION) activeCol else inactiveCol,
-                fontWeight = if (currentMode == ScriptMode.TRANSLITERATION) FontWeight.Bold else FontWeight.Normal
-            )
-        )
-    }
-}
-
-@Composable
 fun ExpandActionsButton(isActionsOpen: Boolean, onClick: () -> Unit) {
     val bgCol = LocalKeyboardScheme.current.keyboardContainer
     val fgCol = LocalKeyboardScheme.current.onKeyboardContainer
@@ -966,10 +894,6 @@ fun ActionBar(
                         view
                     )
                 }
-
-                ScriptModeTogglePill(
-                    keyboardManagerForAction = keyboardManagerForAction
-                )
 
                 if(oldActionBar.value && isActionsExpanded) {
                     Box(modifier = Modifier

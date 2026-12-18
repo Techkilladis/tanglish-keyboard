@@ -20,8 +20,12 @@ _Avoid_: Tamil mode, translation mode
 Tamil words and expressions written phonetically using Latin letters.
 _Avoid_: Tamil-English, slang
 
+**Saurashtra**:
+Saurashtra words and expressions written phonetically using Latin letters, learned into the **Lexicon** via tap-typing or the Personal Dictionary without transliteration.
+_Avoid_: Saurashtra script, transliterated Saurashtra
+
 **Lexicon**:
-The unified, code-mixed vocabulary of English words, **Tanglish** words, and custom acronyms used simultaneously for suggestions and **Slide Typing**.
+The unified, code-mixed vocabulary of English words, **Tanglish** words, **Saurashtra** words, and custom acronyms used simultaneously for suggestions and **Slide Typing**.
 _Avoid_: Dictionary, wordlist, database
 
 **Slide Typing**:

@@ -38,6 +38,8 @@ import org.futo.inputmethod.latin.personalization.LearnedWordPromoter;
 import org.futo.inputmethod.latin.personalization.PersonalizationBackup;
 import org.futo.inputmethod.latin.personalization.UserHistoryDictionary;
 import org.futo.inputmethod.latin.personalization.WordPairContextTracker;
+import org.futo.inputmethod.latin.uix.PersonalWord;
+import org.futo.inputmethod.latin.uix.UserDictionaryIO;
 import org.futo.inputmethod.latin.tanglish.TamilFrequencyIndex;
 import org.futo.inputmethod.latin.tanglish.TamilTransliterationEngine;
 import org.futo.inputmethod.latin.tanglish.TamilTransliterator;
@@ -55,12 +57,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -130,6 +134,12 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
     private LruCache<String, Boolean> mValidSpellingWordWriteCache;
 
     private static boolean sTriesAreInvalid = false;
+    private static volatile boolean sPersonalDictionaryDirty = true;
+    @Nullable
+    private Context mAppContext = null;
+    private volatile List<PersonalWord> mCachedPersonalWords = Collections.emptyList();
+    @Nullable
+    private Supplier<List<PersonalWord>> mPersonalWordsProviderForTesting = null;
     public static void invalidateSwipeTries() {
         sTriesAreInvalid = true;
         if (swipeDecoderDictionary != null) {
@@ -139,6 +149,33 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
 
     public static void onAnyBinaryDictionaryClosed() {
         invalidateSwipeTries();
+    }
+
+    public static void onPersonalDictionaryChanged() {
+        sPersonalDictionaryDirty = true;
+        invalidateSwipeTries();
+        final DictionaryFacilitatorImpl active = sActiveInstance.get();
+        if (active != null) {
+            active.mCachedPersonalWords = Collections.emptyList();
+            for (final DictionaryGroup group : active.mDictionaryGroups) {
+                final Dictionary userDict = group.getDict(Dictionary.TYPE_USER);
+                if (userDict instanceof ExpandableBinaryDictionary) {
+                    final ExpandableBinaryDictionary expandable = (ExpandableBinaryDictionary) userDict;
+                    expandable.setNeedsToRecreate();
+                    expandable.reloadDictionaryIfRequired();
+                }
+            }
+        }
+    }
+
+    @UsedForTesting
+    public static boolean isSwipeTriesInvalidForTesting() {
+        return sTriesAreInvalid;
+    }
+
+    @UsedForTesting
+    public static void resetSwipeTriesInvalidForTesting() {
+        sTriesAreInvalid = false;
     }
 
     @Override
@@ -438,6 +475,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             @Nullable final DictionaryInitializationListener listener) {
 
         sActiveInstance = new WeakReference<>(this);
+        mAppContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         mIsPersonalizationLearningAllowed = usePersonalizedDicts;
         if (usePersonalizedDicts) {
             loadPersonalizationStateIfNeeded(context);
@@ -1005,7 +1043,7 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             updateSwipeLayoutAndDictsIfNeeded(Settings.getInstance().getCurrent(), keyboard);
 
             if(SwipeDecoderDictionary.canBeUsed()) {
-                SwipeDecoderDictionary.setLearnedWordsProvider(mLearnedWordPromoter::getLearnedWords);
+                SwipeDecoderDictionary.setLearnedWordsProvider(this::getLearnedWordsForSwipe);
                 final ArrayList<SuggestedWordInfo> dictionarySuggestions =
                         DictionaryFacilitatorImpl.swipeDecoderDictionary.getSuggestions(composedData, ngramContext,
                             inputStyle == SuggestedWords.INPUT_STYLE_TAIL_BATCH, getTrieWeights());
@@ -1368,6 +1406,64 @@ public class DictionaryFacilitatorImpl implements DictionaryFacilitator {
             swipeDecoderDictionary.updateKeyboard(new SwipeDecoderDictionary.PendingLayoutInfo(info, trieArray));
             sTriesAreInvalid = trieArray.isEmpty();
         }
+    }
+
+    @Nonnull
+    public List<String> getLearnedWordsForSwipe() {
+        final LinkedHashSet<String> combined = new LinkedHashSet<>(mLearnedWordPromoter.getLearnedWords());
+        for (final PersonalWord personalWord : getPersonalDictionaryWords()) {
+            final String word = personalWord.getWord();
+            if (word != null && !word.isEmpty() && matchesActiveLocale(personalWord.getLocale())) {
+                combined.add(word);
+            }
+        }
+        return new ArrayList<>(combined);
+    }
+
+    private List<PersonalWord> getPersonalDictionaryWords() {
+        if (mPersonalWordsProviderForTesting != null) {
+            final List<PersonalWord> provided = mPersonalWordsProviderForTesting.get();
+            return provided != null ? provided : Collections.emptyList();
+        }
+        if (sPersonalDictionaryDirty) {
+            final Context ctx = mAppContext != null
+                    ? mAppContext
+                    : (swipeDecoderDictionary != null ? swipeDecoderDictionary.getContext() : null);
+            if (ctx != null) {
+                try {
+                    mCachedPersonalWords = new UserDictionaryIO(ctx).get();
+                    sPersonalDictionaryDirty = false;
+                } catch (final Exception e) {
+                    Log.w(TAG, "Failed to read personal dictionary words for swipe", e);
+                }
+            }
+        }
+        return mCachedPersonalWords;
+    }
+
+    private boolean matchesActiveLocale(@Nullable final String wordLocale) {
+        if (wordLocale == null || wordLocale.isEmpty() || mDictionaryGroups.isEmpty()) {
+            return true;
+        }
+        for (final DictionaryGroup group : mDictionaryGroups) {
+            if (group.mLocale == null) continue;
+            final String groupLocale = group.mLocale.toString();
+            if (groupLocale.equals(wordLocale) || groupLocale.startsWith(wordLocale + "_")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @UsedForTesting
+    public void setPersonalDictionaryWordsProviderForTesting(
+            @Nullable final Supplier<List<PersonalWord>> provider) {
+        mPersonalWordsProviderForTesting = provider;
+    }
+
+    @UsedForTesting
+    public void promoteLearnedWordForTesting(@Nonnull final String word) {
+        mLearnedWordPromoter.recordCommittedWord(word, false, true, true);
     }
 
     @Override

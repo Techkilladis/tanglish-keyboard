@@ -112,4 +112,57 @@ class LearnedWordPromoterTest {
         assertFalse(promoter.isLearnedWord("API"))
         assertEquals("api", promoter.getPreferredCasing("api"))
     }
+
+    @Test
+    fun startsWithEmptyLexiconAndNotifiesOnlyOnPromotionOrLearnedUnlearn() {
+        var changeNotifications = 0
+        val promoter = LearnedWordPromoter(
+            locale = Locale.ENGLISH,
+            isInBaseLexicon = { false },
+            onPromoteWord = {},
+            onLearnedLexiconChanged = { changeNotifications++ }
+        )
+
+        assertTrue(promoter.getLearnedWords().isEmpty())
+
+        // Suppressed field does not stage, promote, or notify
+        assertEquals(
+            LearnedWordPromoter.PromotionResult.SUPPRESSED,
+            promoter.recordCommittedWord("avai", wasAutoCapitalized = false, isExplicitCandidateTap = true, isLearningAllowed = false)
+        )
+        assertEquals(0, changeNotifications)
+
+        // First tap-typed occurrence stages without notifying
+        assertEquals(
+            LearnedWordPromoter.PromotionResult.STAGED,
+            promoter.recordCommittedWord("avai", wasAutoCapitalized = false, isExplicitCandidateTap = false, isLearningAllowed = true)
+        )
+        assertEquals(0, changeNotifications)
+
+        // Second tap-typed occurrence promotes and notifies
+        assertEquals(
+            LearnedWordPromoter.PromotionResult.PROMOTED,
+            promoter.recordCommittedWord("avai", wasAutoCapitalized = false, isExplicitCandidateTap = false, isLearningAllowed = true)
+        )
+        assertEquals(1, changeNotifications)
+
+        // Explicit candidate tap promotes immediately and notifies
+        assertEquals(
+            LearnedWordPromoter.PromotionResult.PROMOTED,
+            promoter.recordCommittedWord("ki", wasAutoCapitalized = false, isExplicitCandidateTap = true, isLearningAllowed = true)
+        )
+        assertEquals(2, changeNotifications)
+        assertEquals(listOf("avai", "ki"), promoter.getLearnedWords())
+
+        // Unlearning a staged-only or unknown word does not notify
+        promoter.recordCommittedWord("jiva", wasAutoCapitalized = false, isExplicitCandidateTap = false, isLearningAllowed = true)
+        promoter.unlearn("jiva")
+        promoter.unlearn("unknown")
+        assertEquals(2, changeNotifications)
+
+        // Unlearning a promoted learned word notifies
+        promoter.unlearn("ki")
+        assertEquals(3, changeNotifications)
+        assertEquals(listOf("avai"), promoter.getLearnedWords())
+    }
 }
