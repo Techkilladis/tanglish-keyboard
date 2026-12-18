@@ -65,6 +65,7 @@ import org.futo.inputmethod.updates.snoozeUpdatePrompt
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.Locale
 
 private const val TAG = "UpdateScreen"
@@ -107,6 +108,15 @@ private fun cachedApkFile(context: Context, versionCode: Int): File {
     return File(dir, "update-vc$versionCode.apk")
 }
 
+// Android may trim cacheDir at any time (low storage, "Clear cache"), so the updates
+// folder can vanish between steps of a download. Recreate it before every write.
+private fun ensureParentDir(file: File) {
+    val parent = file.parentFile ?: return
+    if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
+        throw IOException("Could not create update directory ${parent.path}")
+    }
+}
+
 private fun pruneOldCachedApks(context: Context, keepVersionCode: Int) {
     val dir = File(context.cacheDir, UPDATES_CACHE_DIR)
     dir.listFiles()?.forEach { file ->
@@ -136,6 +146,7 @@ private fun downloadFile(
     scope: CoroutineScope,
     label: String
 ): ApkDownloadOutcome {
+    ensureParentDir(dest)
     return FileOutputStream(dest).use { out ->
         ApkDownloader.download(
             apkUrl = url,
@@ -253,6 +264,7 @@ private suspend fun downloadAndInstall(
                         UpdateStatus.downloadText.value = "Applying delta patch..."
                     }
                     try {
+                        ensureParentDir(tempApk)
                         BsPatch.apply(installedApk, tempPatch, tempApk)
                         patchedOk = tempApk.exists() && tempApk.length() > 0L
                     } catch (e: Throwable) {
@@ -283,6 +295,7 @@ private suspend fun downloadAndInstall(
                 }
             }
 
+            ensureParentDir(targetApk)
             if (!tempApk.renameTo(targetApk)) {
                 tempApk.copyTo(targetApk, overwrite = true)
                 tempApk.delete()
